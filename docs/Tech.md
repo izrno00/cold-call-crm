@@ -1,0 +1,325 @@
+# CallScan: Architecture & Tech Stack
+
+Last updated: 2026-12-11
+Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Update this file whenever the architecture, a dependency or a convention changes.
+
+---
+
+## 1. Stack
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| Framework | **Next.js 16.5.1**, App Router | `cacheComponents: true`, `partialPrefetching: true` (see `next.config.ts`). **Read `node_modules/next/dist/docs/` before writing Next code**, because APIs differ from older versions. |
+| UI runtime | React 19.3, TypeScript 5 (strict) | |
+| Styling | Tailwind CSS 4.3 (via `@tailwindcss/turbopack`), `tw-animate-css` | Theme tokens live in `app/globals.css` |
+| Components | **shadcn 4**, preset `b3STNutL7`: style `base-luma`, **Base UI** primitives (`@base-ui/react`), base colour `mist`, inverted menus with bold accent | Only shadcn components. See the UI rules in [AGENTS.md](../AGENTS.md). |
+| Icons | `@remixicon/react` | The only icon set |
+| Database / Auth | **Supabase**: Postgres 17, Auth, Realtime, `pg_cron`, `pg_net`, Vault | Project linked through the Supabase MCP (`.mcp.json`) |
+| Supabase client | `@supabase/ssr` + `@supabase/supabase-js` | Cookie-based sessions |
+| AI | Claude API via `@anthropic-ai/sdk`, model **`claude-opus-5-5`** (fallback option `claude-sonnet-5-5`) | Web audit only |
+| Site metrics | Google **PageSpeed Insights API v5** | Free with an API key: Lighthouse scores and a mobile screenshot |
+| Ranking check | A SERP API, default **Serper.dev** (to be confirmed in M9) | Optional, paid per search |
+| Email | **Resend** | Morning summary, plus SMTP for Supabase Auth emails |
+| Hosting | **Vercel** (Node.js runtime, Fluid compute) | |
+
+### Dependencies to add (when the milestone that needs them starts)
+
+| Package | Used for | Milestone |
+| --- | --- | --- |
+| `next-themes` | Dark (default) / light / system theme | M0 ✅ |
+| `server-only` | Guard server modules (admin client, AI, email) | M0 ✅ |
+| `zod` (v4) | Validating Server Action input, CSV rows and AI output | M0 ✅ |
+| `react-hook-form`, `@hookform/resolvers` | Forms, with the shadcn **Field** components | M0 ✅ (pulled forward for the login form) |
+| `papaparse` (+ `@types/papaparse`) | CSV parsing in the browser for the import preview (`lib/csv/read.ts`). The delimiter is picked from the header line, not by Papa's guess (see below). | M2 ✅ |
+| `libphonenumber-js` | Normalizing phones to E.164 for duplicate checks (`lib/phone.ts`, the `/min` metadata) | M2 ✅ |
+| `@tanstack/react-table` | Lead table (shadcn Table + TanStack) | M3 |
+| `date-fns`, `@date-fns/tz` | Formatting and timezone math (Europe/Zagreb) | M3 |
+| `recharts` | Installed by the shadcn `chart` component | M4 |
+| `sonner` | Installed by the shadcn `sonner` component (toasts, later the Undo toast) | M1 ✅ (pulled forward from M3) |
+| `resend` | Morning email | M7 |
+| `@anthropic-ai/sdk` | Web audit AI | M8 |
+| `cheerio` | Parsing fetched HTML in the audit worker | M8 |
+| `vitest` (dev) | Unit tests for pure logic (`npm test` = `vitest run`; tests sit next to the code as `lib/*.test.ts`) | M1 ✅ (pulled forward from M2) |
+| `@types/node` (dev) | Bumped `^20` → `^24` in M1: vitest 5 needs ≥ 22, and Vercel runs Node 24 | M1 ✅ |
+
+The installed `cn` package (`lib/utils.ts` re-exports `cn` from it) was added by the shadcn preset. Keep using `@/lib/utils`.
+
+shadcn components installed in M0: avatar, badge, button, card, collapsible, dropdown-menu, empty, field, input, label, popover, separator, sheet, sidebar, skeleton, tooltip. Added in M1: sonner, table, alert-dialog, switch, radio-group, select, combobox, input-group (+ textarea, its dependency), spinner. Added in M2: dialog, pagination, checkbox (task 1), tabs (task 3).
+
+**Hand-edited `components/ui` file:** `spinner.tsx` (M1). The generated component types its props as `React.ComponentProps<"svg">`, which doesn't fit the Remix icon's props (`children` clash) and fails `tsc`. The only change is the prop type: `React.ComponentProps<typeof RiLoaderLine>`. Re-adding it with the CLI brings the error back. `hooks/use-mobile.ts` (generated with the sidebar) was rewritten with `useSyncExternalStore`, same API, because the generated version fails the `react-hooks/set-state-in-effect` lint rule. Re-adding the sidebar with the CLI would bring that back.
+
+---
+
+## 2. Project structure
+
+```
+app/
+  layout.tsx                 # html/body, fonts, ThemeProvider, Toaster (sonner)
+  globals.css                # Tailwind + shadcn tokens + status/badge colour tokens
+  page.tsx                   # redirects to /dashboard
+  icon.svg                   # favicon (phone-search mark)
+  (auth)/                    # card pages, minimal layout
+    login/  forgot-password/ # public (signed-in users are sent to /dashboard)
+    reset-password/  onboarding/   # need a session (from an email link); onboarding = invite landing
+  auth/
+    confirm/route.ts         # email links: verifyOtp(token_hash, type) → session → destination by type
+    signout/route.ts         # clears a session whose account was deleted/deactivated
+  (app)/                     # signed-in shell: sidebar + header (bell, user menu)
+    layout.tsx               # also mounts <FlashToast> (?toast= messages after redirects)
+    dashboard/
+    lists/  lists/[listId]/  lists/import/   # import wizard (?list=<id> preselects a list)
+    lists/export/route.ts    # GET ?ids=<id>[,…] → CSV download (RLS client; 404 when none are the user's)
+    audits/                  # Web Audit page
+    payments/
+    settings/
+    admin/                   # admin-only (checked in layout + RLS)
+      users/  users/[userId]/  queue/  sales/  invites/  follow-ups/
+    dev/tokens/              # dev-only badge colour preview (404 in production)
+  api/
+    audits/worker/route.ts   # background audit step runner (secret-protected)
+    cron/morning-email/route.ts
+components/
+  ui/                        # shadcn-generated — do not hand-edit
+  app-shell/                 # sidebar (nav-main, nav-admin, nav-items), header, theme toggle, bell, user menu
+  theme-provider.tsx  brand.tsx  page-header.tsx  coming-soon.tsx
+  password-input.tsx         # Input group with show/hide toggle
+  flash-toast.tsx            # ?toast=<key> → Sonner toast, then removes the param
+  status-badge.tsx  website-badge.tsx   # badges on the --status-* / --site-* tokens
+  lead-website-badges.tsx  no-data.tsx  # a lead's website badges (kind + Booking, linked); muted "No data"
+  ...                        # other shared composed components (money, etc.)
+hooks/
+  use-mobile.ts              # used by the shadcn sidebar
+features/
+  <module>/                  # auth, invites, settings, lists, leads, import, dashboard, admin, transfers, notifications, audits, payments
+    actions.ts               # 'use server' Server Actions (zod-validated)
+    queries.ts               # server-only reads (RLS client)
+    schemas.ts               # zod schemas shared by forms + actions
+    components/              # module UI (client/server components)
+lib/
+  auth.ts                    # DAL: getSessionUser(), getCurrentUser() (+ onboarding gate), requireAdmin(), displayName()
+  action-result.ts           # ActionResult<T> = { ok: true, data } | { ok: false, error, field? }
+  app-url.ts                 # appUrl(), authConfirmUrl() (server-only)
+  auth-errors.ts             # Supabase Auth error code → plain message (tested)
+  safe-next-path.ts  username.ts  timezones.ts  relative-time.ts   # pure, tested
+  status.ts                  # lead status / website kind labels, admin-only and positive-answer sets
+  supabase/
+    env.ts                   # NEXT_PUBLIC_* Supabase URL + publishable key
+    server.ts                # createServerClient (cookies) — RLS as the user
+    client.ts                # createBrowserClient — RLS as the user
+    admin.ts                 # service-role client — 'server-only', used sparingly
+    stateless.ts             # publishable-key client without cookies (password check, reset emails)
+    proxy.ts                 # updateSession(): cookie refresh + auth redirects, used by /proxy.ts
+    database.types.ts        # generated — never hand-edit
+  csv/                       # pure, tested (M2):
+    columns.ts               #   TEMPLATE_COLUMNS, EXPORT_EXTRA_COLUMNS, REQUIRED_COLUMNS, RawRow
+    read.ts                  #   readCsvFile(): 5 MB / 2,000-row limits, UTF-8 → Windows-1250 decode, parse
+    map-row.ts               #   mapRow(): raw row → LeadDraft + skip reason (no_name / no_phone / closed)
+    dedupe.ts                #   findInFileDuplicates(): by place_id, then phone_normalized
+    import-plan.ts           #   the import plan shared by the preview and the server action: analyzeRows (auto skips), duplicateLookupKeys,
+                             #   applyTeamMatches (find_duplicates results), resolveImport (ticks → drafts + skipped rows), labels
+    write.ts  template.ts    #   toCsv() (; + BOM + decimal commas + formula guard), blankTemplateCsv()
+    export.ts                #   lead → export row (status label, callback_at in the user's timezone), buildExportCsv (+ `list` column for
+                             #   several lists), export file name + Content-Disposition (RFC 5987 UTF-8 name with an ASCII fallback)
+    numbers.ts               #   decimal-comma parse/format
+  website/                   # hosts.ts (extendable lists), normalize.ts (cleanUrl, normalizeDomain), classify.ts (pure, tested)
+  phone.ts                   # E.164 normalization (row country → HR fallback), tested
+  hours.ts                   # parseWorkingHours(): Outscraper JSON / csv-compatible / own JSON → { mon: [["09:00","17:00"]], … }, tested. Open now / next opening comes in M3.
+  time.ts                    # user-timezone helpers, period ranges (Monday weeks)
+  money.ts                   # EUR formatting
+  audit/                     # fetcher, pagespeed, serp, claude prompt + schema, pipeline steps
+  email/                     # Resend client + morning summary template
+proxy.ts                     # session refresh + auth redirects (Next 16 "proxy", formerly middleware)
+supabase/
+  migrations/                # SQL migrations, timestamped, mirrored in DB.md "Migration log"
+  templates/                 # Auth email templates + README with the one-time dashboard checklist
+```
+
+Conventions:
+- **Server code by default.** Add `'use client'` only to interactive leaf components (dropdowns, forms, tables, charts).
+- On a dynamic route (`/lists/[listId]`) the app shell is prerendered without a known pathname, so every client component that calls `usePathname()` (e.g. `NavMain`) must sit inside `<Suspense>`. Don't use `SidebarMenuSkeleton` in such a fallback: it calls `Math.random()` and fails the build.
+- Modules that touch secrets (`lib/supabase/admin.ts`, `lib/audit/*`, `lib/email/*`) start with `import 'server-only'`.
+- Pure logic (CSV mapping, classifier, phone, hours, period math) lives in `lib/` with no framework imports, and has Vitest tests.
+  - Modules that the tests run import each other with **relative paths**, not `@/`. There's no `vitest.config`, so the `@/` alias doesn't resolve in tests (type-only `@/` imports are fine, since they're erased).
+  - `lib/csv` is shared by the browser (import preview) and the server (the import action runs `mapRow` again), so it must stay free of `server-only` and Node APIs.
+  - **CSV delimiter:** `read.ts` picks `,`, `;` or tab by counting them in the header line. Papa's `delimitersToGuess` needs an average of 2+ fields over the first rows, so it falls back to `,` for a 2-column `;` or tab file that ends with a newline.
+  - **Test fixtures:** `lib/csv/samples.test.ts` reads `docs/samples/*.csv` (the Outscraper exports), so keep those files in the repo.
+
+---
+
+## 3. Rendering, data access and caching
+
+- **Reads:** Server Components call `features/*/queries.ts`, which use the **RLS-scoped server client**. RLS is the security boundary. Queries never use the service role for user-facing reads.
+- **Writes:** Server Actions in `features/*/actions.ts`:
+  1. Validate input with zod.
+  2. Call Supabase. **Anything multi-step or permission-sensitive goes through a Postgres function (RPC)** so it's atomic and enforced in the DB (see the [DB.md functions list](DB.md#6-functions-rpc)).
+  3. Revalidate with `revalidatePath` / `updateTag` (read `node_modules/next/dist/docs/app/getting-started/revalidating.md` first).
+  4. Return a typed result `{ ok: true, data } | { ok: false, error }`. Don't throw expected errors.
+- **Cache Components rules (Next 16):**
+  - Data is **dynamic by default**. Almost everything here is per-user, so **don't use `'use cache'` on user data**. Use `'use cache: private'` only if per-request dedupe is needed.
+  - Components that read cookies (the Supabase session) must render inside a `<Suspense>` boundary, so the static shell (layout, nav skeleton) streams first. Each page provides skeleton fallbacks built from the shadcn `skeleton` component.
+  - Don't export `runtime` from any route. Cache Components requires the Node.js runtime and rejects the `runtime` segment config.
+  - Long route handlers export `maxDuration` (see the audit worker).
+- **Optimistic UI:** status picks use React `useOptimistic` plus a Server Action, then show a Sonner toast with **Undo** (10 s) that calls `undo_status_change`.
+- **Realtime:** the notification bell and audit progress subscribe to Supabase Realtime `postgres_changes` on `notifications` and `audits`, filtered by `user_id` / `owner_id`. RLS applies to Realtime.
+- **Pagination:** server-side with `range()`. Filters and sort are kept in URL search params, so pages can be shared and the back button works.
+
+---
+
+## 4. Auth & accounts
+
+- **Supabase Auth, email + password**, invite-only. The one-time dashboard setup (sign-up off, *Secure email change* off, minimum password 8, 24 h email links, redirect URLs, templates) is in [supabase/templates/README.md](../supabase/templates/README.md).
+- **Email links (token-hash flow).** Every auth email (invite, reset, email change) links to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=<type>`. The app always passes `redirectTo = APP_URL/auth/confirm` (`authConfirmUrl()`), so the same templates work on localhost and in production. `app/auth/confirm/route.ts` calls `verifyOtp({ type, token_hash })` (which sets the session cookies) and redirects by type: `invite` → `/onboarding`, `recovery` → `/reset-password`, `email_change` → `/settings`. The link carries no redirect target. Bad or used links go to `/login?error=link_invalid` (or `/dashboard?toast=link_invalid` if already signed in).
+- **Invite** (`features/invites/actions.ts`, admin only; the action checks the role itself before using the service-role client):
+  1. Reject if the email already has a pending invite.
+  2. `auth.admin.inviteUserByEmail(email, { redirectTo })` creates the auth user (and its profile, via `handle_new_user`) and sends the email. A confirmed account fails with `email_exists` → "This email already has an account."
+  3. Insert the `invites` row with the **user's** client (RLS enforces admin), `user_id` = the new user.
+  4. Invitee opens the link → `/onboarding` → sets the password (`updateUser`) **then** the username (`profiles` update). In that order, so a failure never leaves someone past the onboarding gate without a password they know. The `on_profile_onboarded` trigger marks the invite accepted.
+  - **Resend:** `inviteUserByEmail` again (Supabase re-sends while the user is unconfirmed) and bump `last_sent_at`. If the invitee already opened the link but didn't finish onboarding, Supabase refuses (`email_exists`), so a reset email is sent instead; `/reset-password` sends users without a username to `/onboarding`.
+  - **Revoke:** `auth.admin.deleteUser(user_id)` only if the profile has no username (the cascade removes the profile), then `status = 'revoked'`.
+- **Onboarding gate** (`lib/auth.ts`): `getSessionUser()` verifies the session (`getClaims`) and loads the profile; `getCurrentUser()` adds a redirect to `/onboarding` while `username` is null. Every app page (through the header's user menu) calls `getCurrentUser()`. Only `/onboarding` and `/reset-password` use `getSessionUser()`. If the token is still valid but the profile is gone or inactive (revoked invite, later deactivation), it redirects to `/auth/signout`, a route handler that clears the cookies; otherwise the proxy would bounce `/login` back to `/dashboard` in a loop.
+- **Password reset:** `/forgot-password` → `resetPasswordForEmail(email, { redirectTo })` on the **stateless client** (no PKCE verifier cookie, so the link works in any browser). Always reports success; only rate limits are shown. `/reset-password` → `updateUser({ password })` → `signOut({ scope: 'others' })`.
+- **Settings:** username (`profiles` update, unique violation `23505` → "That username is taken"); email change via `updateUser({ email }, { emailRedirectTo })`, confirmed by the new address only, the pending address is read from `getUser().new_email`; password change checks the current password with `signInWithPassword` on a throwaway stateless client (then ends that session), then `updateUser` + `signOut({ scope: 'others' })`. Preferences save on change; the timezone is validated against `Intl.supportedValuesOf('timeZone')` in the action and by the DB trigger.
+- **Username live check:** a debounced (400 ms) RLS-scoped select on `profiles` from the browser client (`features/auth/use-username-check.ts`). The unique index stays the real guard.
+- **Error messages** come from `lib/auth-errors.ts` (Supabase codes → plain text). Supabase's own messages are never shown, since some reveal whether an email has an account.
+- **Log out** signs out this device only (`scope: 'local'`).
+- **Profile row:** an `on_auth_user_created` trigger inserts into `profiles` (role `caller`, timezone `Europe/Zagreb`). Invites always create callers; the first admin is promoted once by SQL (DB.md §8).
+- **`proxy.ts`:**
+  - Refreshes the Supabase session cookie on every request (the standard `@supabase/ssr` pattern adapted to `proxy`).
+  - Public paths: `/login`, `/forgot-password`, `/auth/*`. Signed-out visits elsewhere go to `/login?next=<path>`; signed-in visits to `/login` or `/forgot-password` go to `/dashboard`. `/onboarding` and `/reset-password` need a session but aren't bounced. `next` is only honoured for same-site relative paths (`lib/safe-next-path.ts`).
+  - The matcher excludes static assets and `/api/*` routes that use secret auth.
+  - It's only an optimistic check. Pages and actions still verify the user through `lib/auth.ts`, and admin pages check the role in their layout (`requireAdmin()`, 404 for non-admins).
+- **Session reads and Cache Components:** `getSessionUser()`/`getCurrentUser()` read cookies, so they're only called inside `<Suspense>` boundaries (user menu, admin nav, admin layout, page sections). The `(app)` layout itself stays static, so every app route prerenders its shell (`◐` in the build output). They're deduped per request with React `cache()`, not `'use cache'`. **`createClient()` in `lib/supabase/server.ts` starts with `await io()`**: supabase-js reads the clock (token expiry) before every request, which Cache Components rejects while prerendering, including runtime prefetches where cookies are available (`partialPrefetching`). `io()` resolves immediately at request time, in actions and route handlers.
+- **Server Action body limit:** `next.config.ts` sets `experimental.serverActions.bodySizeLimit: '4mb'` (default 1 MB). The import sends up to 2,000 parsed rows (template columns only) to `importLeads`; the sample's 61 rows are ~130 KB of CSV. Vercel caps a request at 4.5 MB, so don't raise it further: send less instead.
+- **CSV export, template and merge (M2):** `/lists/export` is a GET route handler, so the Export buttons and menu items are plain `<a href>` links (not `<Link>`) and the browser downloads the `Content-Disposition: attachment` response without leaving the page. It reads leads in pages of 1,000 (PostgREST's row cap) and only from lists the user owns; the admin's wider `leads` read policy can't leak into an export. Route handlers don't run the `(app)` layout, so the handler calls `getCurrentUser()` itself. The blank template is built in the browser (`DownloadTemplateButton`, a Blob from `blankTemplateCsv()`). Merging calls the `merge_lists` RPC through the `mergeLists` action.
+- **CSV import (M2):** the file is parsed in the browser (`lib/csv`); the preview's team-wide duplicate check calls the `checkDuplicates` action (`find_duplicates` RPC). `importLeads` maps every row again with `mapRow`, repeats the duplicate check and applies the user's ticks with `resolveImport` (`lib/csv/import-plan.ts`), then calls `import_leads` and `redirect()`s to `/lists/[id]?import=<id>`. Skipped rows are loaded on demand by `loadSkippedRows` when the sheet opens.
+- **Dev logging:** `next.config.ts` sets `logging.serverFunctions: false`. By default `next dev` prints every Server Action call **with its arguments**, which would put passwords and invite emails in the terminal. Keep it off.
+- **Deactivation (M5):** the `deactivate_user` RPC handles DB state (moving or deleting leads, cancelling transfers, `is_active=false`). The Server Action also bans the auth user (`auth.admin.updateUserById(id, { ban_duration: '876000h' })`), so existing sessions can't refresh.
+- **Auth emails** use Supabase's built-in mailer until M7, which only delivers to members of the Supabase organization (about 2 emails an hour). M7 switches to **Resend SMTP** (Supabase Auth → SMTP).
+
+---
+
+## 5. Background audit pipeline
+
+Audits take 2–5 minutes, longer than one serverless request should run, so the job runs as **resumable steps**. Each step stays well under Vercel's function limit and stores its state in the `audits` row.
+
+```
+enqueue (Server Action)
+  → checks daily limit + ranking permission (RPC enqueue_audit)
+  → inserts audits row(s) status='queued'
+  → after(() => fetch(APP_URL/api/audits/worker, { headers: { Authorization: Bearer CRON_SECRET } }))
+
+/api/audits/worker  (maxDuration = 300)
+  1. claim one job:  RPC claim_audit_job()  — UPDATE … WHERE status IN ('queued','running') AND locked_until < now()
+                     … FOR UPDATE SKIP LOCKED, sets locked_until = now()+5 min, respects per-user parallel cap (2)
+  2. run its next step, save results into audits.findings / step / progress
+  3. if more steps remain → status stays 'running', kick worker again via after()
+  4. on error → retry the step up to 2×, then status='failed' + error_reason (plain language)
+
+safety net: pg_cron every minute → pg_net POST /api/audits/worker  (recovers stalled jobs, drains queue)
+```
+
+**Steps:**
+
+| # | Step | What it does | Progress label |
+| --- | --- | --- | --- |
+| 1 | `fetch` | GET the URL (follow redirects, 20 s timeout, realistic UA, max ~2 MB). Records final URL, HTTPS yes/no, status. Parses with cheerio: title, meta description, h1/h2, visible text (trimmed to about 8k chars), phone/mailto/booking/contact CTAs and where they sit, social links, © year and other outdated signals, viewport meta. | Fetching site… |
+| 2 | `pagespeed` | PageSpeed Insights, mobile strategy: performance score, LCP/CLS/TBT, SEO audits (title, meta, crawlable, tap targets, font sizes), the final screenshot (base64 JPEG). | Checking speed and mobile… |
+| 3 | `ranking` (optional) | SERP query for the search phrase (`gl=hr`, `hl=hr` for Croatian leads). Finds the domain's position in the organic results and the local pack (top 20). | Checking Google ranking… |
+| 4 | `analyze` | One Claude call (below) → 4 ratings + report + extra findings. | Writing report… |
+| 5 | `finalize` | Saves the result, deletes the previous audit for the same `(owner_id, domain)`, links it to the owner's leads with a matching domain, and sends an "Audit finished" notification for background batches. | Done |
+
+Failure reasons are written for the caller, e.g. "The site didn't respond", "The site blocks automated visits", "The address doesn't exist". A failed audit doesn't count against the daily limit (the limit counts audits that aren't failed and were created today in the user's timezone).
+
+---
+
+## 6. AI web audit (Claude)
+
+- **SDK:** `@anthropic-ai/sdk` (TypeScript). The client is created in `lib/audit/claude.ts` (`server-only`) and reads `ANTHROPIC_API_KEY`.
+- **Model:** `process.env.AUDIT_MODEL ?? 'claude-opus-5-5'`. Switch to `claude-sonnet-5-5` by changing the env var only. Prices per million tokens (input/output): Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10.
+- **Request shape:**
+  - `thinking: { type: 'adaptive' }` (thinking can't be disabled on Opus 5.5). Set `output_config.effort` explicitly. Start at `'medium'` (the Opus 5.5 default) and try `'low'` for cost.
+  - **Structured output** with `client.messages.parse()` and a zod schema (`output_config.format`), so the response is validated:
+    ```ts
+    { design: 'good'|'average'|'bad', seo: …, speed: …, cta: …,
+      report: string /* 300–600 chars, user language */,
+      opener_topics: string[] /* e.g. ['mobile','cta','not_secure','outdated'] */ }
+    ```
+    Report length is re-checked in code. If it's outside 300–600 characters, retry once with a correction note.
+  - **Input:** a system prompt (role, plain-language rules, rating rubric, "not a script", language EN/HR), then a user message with the mobile screenshot (image block), page facts from steps 1–3 as compact JSON, and business context from the lead (type, city, Google rating and review count).
+  - **Refusals:** check `stop_reason === 'refusal'` before reading content. Use server-side fallbacks (`betas: ['server-side-fallback-2026-07-01']`, `fallbacks: 'default'`).
+  - No Claude server tools (web fetch or web search). The worker fetches the site itself, which is cheaper, predictable and testable.
+- **Cost tracking:** store `input_tokens`, `output_tokens`, `model` and a computed `cost_estimate_usd` on every audit. Expected: about 10–15k input tokens and 1–3k output (thinking included), so roughly **$0.08–0.12 per audit on Opus 5.5** and **$0.04–0.06 on Sonnet 5.5**. Confirm with real data in M10.
+- The prompt lives in `lib/audit/prompt.ts` with the report example from the concept doc as a style reference. **Don't put any user-controlled text into the system prompt.** Page content goes in the user message, clearly delimited as untrusted data.
+
+---
+
+## 7. Scheduled jobs
+
+Scheduling uses **Supabase `pg_cron` + `pg_net`**, so it doesn't depend on the Vercel plan (Hobby cron is limited to once a day).
+
+| Job | Schedule (UTC) | Target |
+| --- | --- | --- |
+| `audit-worker-tick` | every minute | `POST {APP_URL}/api/audits/worker` |
+| `morning-email` | every hour at :00 | `POST {APP_URL}/api/cron/morning-email`. The route selects users whose **local time is 08:xx** and who haven't been emailed today, so it stays correct across daylight-saving changes and for future timezones. |
+
+`APP_URL` and `CRON_SECRET` are stored in **Supabase Vault** and read by the cron SQL. The routes reject requests without `Authorization: Bearer ${CRON_SECRET}`.
+
+**Morning email:** one Resend send per user, only when they have something to list (today's callbacks, follow-ups due, overdue items). A `profiles.last_morning_email_on` date prevents duplicates.
+
+---
+
+## 8. Time, money and locale
+
+- Timestamps are stored as `timestamptz` (UTC). Each user has a `timezone` (default `Europe/Zagreb`). Every "today / this week / this month" calculation happens **in SQL with the user's timezone** (`date_trunc('week', now() at time zone tz)`, so weeks start on Monday).
+- Callback times are entered and shown in the caller's timezone.
+- Money: `numeric(12,2)` plus a `currency char(3) default 'EUR'` column (ready for USD later). Formatting goes through `lib/money.ts` (`Intl.NumberFormat('hr-HR', { style: 'currency', currency })`).
+- The UI is in English. Audit reports are in English or Croatian (`profiles.report_language`).
+
+---
+
+## 9. Environment variables
+
+`.env.local` is not committed (`.env*` is in `.gitignore`). Keep `.env.example` up to date (added in M0).
+
+| Variable | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | client + server | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | client + server | Publishable (anon) key |
+| `SUPABASE_SECRET_KEY` | server only | Service role / secret key, used by `lib/supabase/admin.ts` only |
+| `APP_URL` | server | Absolute base URL for email links and the worker self-call |
+| `CRON_SECRET` | server (+ Vault) | Bearer secret for the worker and cron routes |
+| `ANTHROPIC_API_KEY` | server | Claude API |
+| `AUDIT_MODEL` | server | `claude-opus-5-5` (default) or `claude-sonnet-5-5` |
+| `PAGESPEED_API_KEY` | server | Google PageSpeed Insights |
+| `SERP_API_KEY` | server | Ranking check provider (M9) |
+| `RESEND_API_KEY` | server | Morning email |
+| `EMAIL_FROM` | server | e.g. `CallScan <noreply@yourdomain>` |
+
+---
+
+## 10. Database workflow
+
+- Schema changes are **migrations only**: `supabase/migrations/<timestamp>_<name>.sql`, applied with the Supabase MCP `apply_migration` (or `supabase db push`). Never change the schema with ad-hoc SQL.
+- After every migration:
+  1. Regenerate the types (Supabase MCP `generate_typescript_types` → `lib/supabase/database.types.ts`).
+  2. Update [DB.md](DB.md): the schema sections and the **Migration log**.
+  3. Run the Supabase advisors (`get_advisors`, security + performance) and fix what they flag.
+- **RLS is on for every table**, with policies as described in DB.md. Use the `supabase` and `supabase-postgres-best-practices` skills in `.agents/skills/`.
+
+---
+
+## 11. Quality gates
+
+Before marking a PRD checklist item done:
+- `npm run lint` passes, `npx tsc --noEmit` passes, `npm run build` passes.
+- Unit tests pass (`npx vitest run`) for anything in `lib/` that has tests.
+- Manual check in the browser: dark and light themes, a desktop width and a ~390 px mobile width.
+- Security check for new tables or RPCs: a caller session can't read other users' rows, and a caller can't call admin RPCs (test with a second account or `set local role authenticated` plus JWT claims in SQL).
+
+---
+
+## 12. Deployment
+
+- Vercel project linked to the Git repo. Production deploys from `main`, and pull requests get preview deployments.
+- Set all env vars in Vercel (Production + Preview). Preview deployments use the same Supabase project until a branch DB is needed (Supabase branching is available through MCP).
+- The Supabase Auth **Site URL** and **redirect URLs** must include the production URL and `http://localhost:3000`.

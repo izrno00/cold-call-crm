@@ -1,0 +1,571 @@
+# CallScan: Product Requirements (PRD)
+
+Last updated: 2026-12-11
+Status: approved baseline. This file is the source of truth for **what** to build. [Tech.md](Tech.md) covers **how**, and [DB.md](DB.md) covers the data model.
+
+Sources, in order of authority (later items lose on conflict):
+1. This PRD
+2. [requirements-qa.md](requirements-qa.md) (the owner's Q&A, rounds 1–3)
+3. The original product concept doc ("Cold calling lead manager with AI web audit — product concept")
+
+Anything listed under [Open questions](#16-open-questions) must be confirmed with the owner before building it.
+
+---
+
+## 1. Overview
+
+CallScan is an **internal web app** for a small team of cold callers who sell website builds and redesigns to local small businesses. It combines:
+
+1. **A lead manager**: lists of leads imported from Outscraper (Google Maps) CSV exports.
+2. **Call tracking**: every outcome is recorded in one or two clicks and feeds a results dashboard.
+3. **An AI web audit**: it reviews a prospect's website and explains, in plain language, the weakness that makes the best opener for the call.
+4. **Admin tools**: the owner tracks each caller's results, handles demos and sales, and manages commission payments.
+
+### The sales process the app supports
+
+1. The admin imports a CSV list and sends it to a caller, or a caller imports their own list.
+2. Optionally, the caller runs a web audit on a lead's website to find an opener.
+3. The caller phones the lead from their own phone and records the outcome with the status dropdown.
+4. If the lead wants a demo (a free preview of their new site), the caller sets **Demo awaiting** with the contact channel. The admin builds and deploys the demo, then sets **Demo sent** with the demo link.
+5. Two days later the caller gets a **follow-up** reminder and calls again.
+6. If the lead agrees to buy, the caller sets **Pending payment** with the agreed price. When the client pays, the admin sets **Sold** and records the sale amount and the caller's commission.
+7. The admin pays the commission, in one payment or in parts, and records each payment. The caller sees it on their Payments page.
+
+### Scale and context
+
+- Users: 1 admin plus 2 callers today, up to 5–10 later. Accounts are invite-only.
+- Lists: about 100–200 leads each.
+- Leads are in Croatia for now; the US and other English-speaking countries come later.
+- Used mostly on desktop next to a phone, but every screen must work on a phone too.
+- App name: **CallScan**. UI language: English. Theme: dark by default, with light mode available.
+
+---
+
+## 2. Roles and permissions
+
+There are two roles: **admin** (the owner, exactly one in practice) and **caller**. The admin is also a caller: they have their own lists and leads and make their own calls.
+
+| Capability | Caller | Admin |
+| --- | --- | --- |
+| Own lists and leads: import, add, edit, delete, merge, export | ✅ | ✅ |
+| Set New / No answer / Call later / Demo awaiting / Pending payment / Lost on own leads | ✅ | ✅ |
+| Set **Demo sent** (any lead, own or a caller's) | ❌ | ✅ |
+| Set **Sold** (any lead) and record the sale amount and commission | ❌ | ✅ |
+| Change a lead that is already **Sold** | ❌ | ✅ |
+| See **sale amounts** and total revenue | ❌ | ✅ |
+| See own commission, payments and amount owed | ✅ | n/a (no commission on own sales) |
+| Record commission payments | ❌ | ✅ |
+| Send leads or lists to another user | ✅ | ✅ |
+| Run web audits (within their daily limit) | ✅ | ✅ |
+| Ranking check in audits | Only if the admin allows it | ✅ |
+| See other users' stats, follow-ups and commissions | ❌ | ✅ |
+| See other users' leads | ❌ | Only in the [Admin queue](#94-admin-queue), follow-ups and sold leads |
+| Invite and deactivate users, set audit limits | ❌ | ✅ |
+
+The admin **cannot** browse or edit other users' lists. Their only views of other users' leads are the queue (Demo awaiting, Pending payment), the follow-up overview, and sold or commission records.
+
+---
+
+## 3. Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Lead** | One business in a list, with contact details, a status, notes and an optional web audit. |
+| **List** | A named collection of leads, usually created by a CSV import. A lead belongs to exactly one list. |
+| **Dial** | One recorded call. Every status a **caller** picks on a lead counts as one dial (see [§4.2](#42-dial-rules)). |
+| **Positive answer** | A dial whose resulting status is **Demo awaiting** or **Pending payment**. Sold is *not* a positive answer. |
+| **Sale** | A lead the admin marked **Sold**. It is counted by the month of the sale. |
+| **Callback** | A Call later lead with a scheduled date and time. A callback is **overdue** if its time has passed and nobody has called the lead since. |
+| **Follow-up** | A reminder to call a lead 2 days after the admin marked it **Demo sent**. |
+| **Transfer** | Sending leads (a whole list, some leads or one lead) to another user. |
+| **Web audit** | The AI's review of a website: 4 ratings and a short plain-language report. |
+| **Demo** | A free preview version of the lead's new website, built and deployed by the admin. |
+
+---
+
+## 4. Lead statuses
+
+### 4.1 Status model
+
+Every lead has exactly one status, shown as a coloured badge. The badge is the dropdown used to change it.
+
+| Status | Meaning | Who can set it | Required when set | Counts as a dial | Positive answer |
+| --- | --- | --- | --- | --- | --- |
+| **New** | Default for imported or manually added leads | System default; a caller can reset to it | Nothing | Yes, if a caller picks it | No |
+| **No answer** | Called, nobody picked up (also voicemail, busy) | Caller | Nothing | Yes | No |
+| **Call later** | The lead asked to be called back | Caller | Callback date and time | Yes | No |
+| **Demo awaiting** | The lead agreed to a demo, which hasn't been sent yet | Caller | Contact channel (Email / WhatsApp / Facebook / Instagram) and contact detail | Yes | **Yes** |
+| **Demo sent** | The admin sent the demo | **Admin only** | Demo link (required), note (optional) | No | No |
+| **Pending payment** | The lead agreed to buy the website but hasn't paid yet | Caller | Contact channel and detail, **agreed price** (EUR) | Yes | **Yes** |
+| **Sold** | The client paid | **Admin only** | Sale amount (admin-only) and commission amount (see [§9.5](#95-sold-and-commission)) | No | No |
+| **Lost** | Not interested or no sale | Caller | Optional reason: Not interested, Already has someone, Too expensive, Business closed, Wrong number, Demo not bought | Yes | No |
+
+Rules:
+- Callers may move a lead between any statuses except **Demo sent** and **Sold**, and cannot change a lead that is **Sold**. A caller **can** move a **Demo sent** lead, which is the normal result of a follow-up.
+- The admin can set any status. On the admin's **own** leads, the caller statuses work exactly as they do for a caller (they count as the admin's dials). Demo sent and Sold never count as dials.
+- Pending payment can be set directly from a call, without a demo.
+- Lost can be changed back, because callers sometimes pick it by mistake.
+- Only the user who set a status sees prompts for its required fields. Values entered earlier (e.g. a demo contact) are pre-filled.
+- Nothing happens automatically after repeated No answers. A lead never becomes Lost on its own.
+
+### 4.2 Dial rules
+
+- **Picking a status is logging the call.** There is no separate "Log call" button.
+- Every pick by a caller counts as one dial, including picking the same status again (e.g. No answer twice, or moving a callback to a new time).
+- Picks of the admin-only statuses (Demo sent, Sold) don't count.
+- **Undo:** after every pick, a toast offers **Undo** for about 10 seconds. Undo removes that dial and restores the lead's previous status and fields. After that, the dial stays for good.
+- Dials stay in the stats when their lead or list is deleted, or when the lead is sent to another user. A dial belongs to the user who made it.
+- Each lead row shows its **call count** and **last outcome**, e.g. "3 calls · last: No answer, 2 days ago". There is no full call-history view (out of scope).
+
+### 4.3 Status badge colours (confirmed by the owner, 2026-12-11)
+
+| Status | Colour |
+| --- | --- |
+| New | Neutral grey |
+| No answer | Slate / muted |
+| Call later | Amber |
+| Demo awaiting | Sky blue |
+| Demo sent | Indigo |
+| Pending payment | Orange |
+| Sold | Emerald green |
+| Lost | Red |
+
+Website badges ([§7.4](#74-website-classification)): **Web** green, **Social** purple, **Booking** teal, **No website** muted (dashed outline).
+
+Colours are defined once as CSS variables (`--status-*` and `--site-*` in `app/globals.css`, light and dark; see the UI rules in [AGENTS.md](../AGENTS.md)). Changing the palette must be a one-file change. Every badge also shows its text, so colour is never the only signal.
+
+---
+
+## 5. Accounts and authentication
+
+- **Invite-only.** Public sign-up is turned off. The admin enters an email on the Invites page, and the invitee gets an email link that opens a page to set a **username** and **password**. The email is verified by the invite link itself.
+  - Invite links last **24 hours** and work once. The admin can **resend** a pending invite (a fresh link) or **revoke** it (the account the invite created is deleted, so the link stops working; only possible before onboarding is finished).
+  - **Invites always create callers.** Making someone an admin is a manual SQL step (DB.md §8).
+  - Anyone signed in without a username is always sent to the onboarding page.
+- **Login** with email and password. **Password reset** by email. No Google or other social login.
+  - Errors never reveal whether an email has an account: login says "Wrong email or password", and "Forgot password" always says "If an account exists for that email, we sent a reset link".
+- **Passwords:** at least 8 characters, no other rules, with a show/hide toggle. Changing the password in Settings asks for the current one and signs out other devices; so does setting a new one from a reset link.
+- **Email change** is confirmed by the **new address only**. The old email keeps working until the link is opened.
+- After login the user lands on the **Dashboard**.
+- **Usernames** are unique (case-insensitive) and can be changed in Settings. Users find each other by username when sending leads.
+- **Deactivation** (admin, from the Users page):
+  - The admin chooses whether the user's leads are **moved to the admin** (into new lists named "[username] – [list name]") or **deleted**.
+  - The user can no longer log in.
+  - Their dials, sales and payment history **stay** in the admin stats, marked "inactive".
+  - **Unpaid commission stays owed**, and the admin can still record payments against it.
+  - Pending transfers to or from the user are cancelled.
+- Logging out is done from Settings (and the user menu).
+
+---
+
+## 6. Dashboard
+
+What's happening this month and what needs doing today. From top to bottom:
+
+### 6.1 Stat cards
+
+| Card | Shows |
+| --- | --- |
+| **Dials this month** | Dials made in the current calendar month |
+| **Positive answers** | This month's dials that resulted in Demo awaiting or Pending payment |
+| **Sales this month** | Leads marked Sold this month, counted by the month of the sale and credited to the lead's owner |
+| **Call later today** | Callbacks scheduled for today **that haven't been called yet**. The card is tinted slightly red when the count is above 0. |
+
+Plus a small **earnings summary** for callers: commission earned this month, paid, and owed in total (links to Payments).
+
+**Admin:** a **Me / Team** switch above the cards. *Me* shows the admin's own numbers. *Team* shows totals for all users. The admin's earnings summary shows total commission owed to the team instead.
+
+### 6.2 Comparison graph
+
+- A cumulative line graph comparing **the current period so far** with **the same days of the previous period**. The rest of the previous period continues as a **faded line**, so the pace can be compared.
+- **Metric selector:** Dials, Positive answers or Sales. One metric at a time.
+- **Period selector:** Month (this month vs last month) or Week (this week vs last week). **Weeks start on Monday.**
+- The x-axis is the day of the period. The y-axis is the running total.
+
+### 6.3 Lists under the graph
+
+- **Overdue callbacks**: Call later leads whose time has passed and that haven't been called since, oldest first, with a red "Overdue" badge. The section is hidden when there are none.
+- **Call later today** and **Follow-ups due**: today's callbacks with their times, and today's (and overdue) follow-ups. Clicking an item opens the lead.
+- **Recent activity**: the latest dials, newest first, each with the lead and its resulting status. It shows only as many as fit in the container (about 6), with no scrolling.
+
+All "today" calculations use the user's timezone (default Europe/Zagreb).
+
+---
+
+## 7. Lists and leads
+
+### 7.1 Lists page
+
+The page is labelled **Leads** in the sidebar and page title (owner, 2026-12-11); its URL stays `/lists`, and the items on it are still called lists.
+
+
+- Shows every list the user owns: **name**, **number of leads**, **date added**. Lists received from another user carry a muted **"Sent by [username]"** label and the sender's note, if any.
+- **Pending incoming transfers** appear at the top with **Accept** / **Decline** buttons (see [§8](#8-sending-leads)).
+- Actions on a list:
+  - **Import list**: see [§7.2](#72-csv-import).
+  - **Create empty list** (for leads added by hand).
+  - **Rename**.
+  - **Delete**: deletes its leads. Their dials stay in the stats.
+  - **Merge**: tick 2 or more lists (checkboxes and a selection bar: "N selected · Merge · Export · Clear", stuck to the bottom on mobile) and give the merged list a **new name**. The leads move with their statuses, the source lists' **imports (skipped rows) move to the merged list**, and the old lists are removed. The merged list drops "Sent by" and the sender's note. Not allowed while a list has leads in a pending transfer.
+  - **Export** (⋯ menu, the list page header, or the selection bar for several lists): a CSV with the template columns plus **status (as its label), notes, call_count, callback_at, demo_link, agreed_price**. `;` delimiter, UTF-8 with a BOM, decimal commas, `callback_at` as `YYYY-MM-DD HH:mm` in the user's timezone, `working_hours` as the app's JSON. File name `<list-name>-YYYY-MM-DD.csv`; several lists go into one `callscan-export-YYYY-MM-DD.csv` with an extra first column `list`. An exported file re-imports without losing data (its leads come back as duplicates).
+  - **Send** to another user: see [§8](#8-sending-leads).
+- **Download blank CSV template** (`callscan-template.csv`, on the Lists header and on the import page): every column the import reads, including `owner_name, email, facebook, instagram`. Status and the other export-only columns are ignored on import.
+
+### 7.2 CSV import
+
+The import accepts the **Outscraper Google Maps export** format (a fixed template) and the app's own blank template, which uses the same column names.
+
+**Column mapping:**
+
+| Lead field | CSV column | Notes |
+| --- | --- | --- |
+| Company | `name` | Required |
+| Phone | `phone` | Required (rows without one are skipped). Stored as shown and also normalized to E.164 for duplicate checks. |
+| Website | `website` | Classified, see [§7.4](#74-website-classification) |
+| Booking link | `booking_appointment_link` | Optional, its own badge |
+| Type | `type` | Free text, e.g. "Hair salon", "Barber shop" |
+| City | `city` | |
+| Country | `country` | |
+| Google link | `location_link` | If missing, the link icon is shown muted |
+| Google place ID | `place_id` | Hidden. The reliable unique ID used for duplicate checks. |
+| Working hours | `working_hours` | Hidden field, used for Open now / Closed |
+| Rating / reviews | `rating`, `reviews` | Hidden, available to the audit report (decimals may use commas) |
+| Business status | `business_status` | Used only to skip `CLOSED_TEMPORARILY` rows (and `CLOSED_PERMANENTLY`) |
+| Owner name | — | Always empty on import, filled in by hand |
+| Email, Facebook, Instagram | Outscraper add-on columns (names TBD) or social links found in `website` / booking columns | See [§7.4](#74-website-classification) |
+
+Header matching is case-insensitive and ignores surrounding spaces. Other columns are ignored. The file may have been re-saved in Excel, so the import handles `;` or `,` delimiters, decimal commas, a BOM, and damaged long numbers (e.g. `cid` is ignored).
+
+**File limits and encoding:** at most **2,000 rows** and **5 MB** per file, with a clear error above that. The file is read as **UTF-8**, falling back to **Windows-1250** (Croatian Excel's plain "CSV" option), so `č/ć/ž/š/đ` survive either way. A tab delimiter and UTF-16 with a BOM (Excel's "Unicode text") also work. Blank lines are skipped. A row with a blank `name` is skipped as invalid, like one with no phone.
+
+**Phones and working hours:** phones are normalized with the row's `country_code` (then `country`), falling back to Croatia. A number that can't be parsed is kept as entered, and is then checked for duplicates by `place_id` only. `working_hours` is read from Outscraper's JSON, falling back to `working_hours_csv_compatible`.
+
+**Import flow** (page `/lists/import`):
+1. The user uploads a file (drag and drop or a file picker; it's parsed in the browser) and picks the **destination**: a **New list** (name, defaulting to the file name) or an **Existing list** of theirs ("Import into this list" opens the page with that list chosen). There is no merging during import; merging is done on the Lists page.
+2. **Preview:** a summary line ("61 rows · 58 to import · 1 duplicate · 2 closed") and two tabs, **To import** and **Skipped**, each a table of rows with a checkbox (cards on mobile, 50 per page, select all per tab). Skipped rows show the reason: *No phone*, *No name*, *Closed temporarily/permanently*, *Duplicate · in [list] of [username]* ("of you" for the user's own list), or *Duplicate in this file (row n)*. The duplicate check covers **the whole team**: first by `place_id`, then by normalized phone, both against existing leads and within the file (a match in the team's lists wins over one in the file). It runs right after the file is read. A skipped row can be ticked back in to import it anyway, except a row with no name. Leaving the page with a file loaded asks for confirmation.
+3. The user unticks any rows they don't want (stored as skipped, reason *Unticked*) and confirms. The server maps every row again and repeats the duplicate check, so a row that became a duplicate after the preview is skipped unless the user had ticked it to import anyway.
+4. Result: the list page opens with "**N leads imported · M duplicates skipped · K skipped (no phone/closed)**" (plus "U unticked" when there are any) and **View skipped rows**. The skipped rows are stored with the import. The list page has an **Imports** section (date, file name, counts, View skipped rows), which opens a sheet listing each skipped row's company, phone and reason.
+
+Leads with no website, or only a social or directory page, are marked **No website** at import, without using AI.
+
+### 7.3 Lead row and fields
+
+Visible on the row (empty fields show a muted **"No data"**):
+
+| Field | Display |
+| --- | --- |
+| Company | Text |
+| Phone | Text (a `tel:` link on mobile) |
+| Website | Badges, see [§7.4](#74-website-classification). Each badge links to the page; the URL itself isn't shown. |
+| Owner name | Text |
+| Type | Text |
+| City / Country | Text |
+| Status | Coloured badge with a dropdown |
+| Calls | "3 calls · No answer, 2 days ago" |
+| Open now | "Open" / "Closed" / "Opens 9:00", from the working hours, in the lead's local time (Europe/Zagreb for now). Hidden if the hours are unknown. |
+| Google link | Small link icon at the end of the row (muted if missing) |
+| Audit indicator | A small icon if the lead has an audit (done, running or failed) |
+
+**Expanded view** (a panel that opens under the row):
+- **Notes**: a single free-text note per lead, editable inline, saved automatically.
+- **Contact details**: email, Facebook, Instagram (editable).
+- **Status details**: the callback date and time; the demo channel, contact, demo link, sent date and admin note; the agreed price; the lost reason, as they apply.
+- **Web audit**: 4 rating badges and the report, or its progress, or "Couldn't audit: [reason]", plus **Run audit** / **Re-run audit** buttons.
+
+**List tools:**
+- **Filters:** status (multi-select) and website (Web / Social / Booking / No website).
+- **Sort:** by company, status, last call, callback time, city or date added.
+- **Bulk select:** delete, send to a user, run audits, export.
+- **Pagination:** 50 rows per page by default.
+- **Add lead** manually (a form with the template fields), **Edit** any field, **Delete** a lead.
+
+### 7.4 Website classification
+
+Each lead's `website` value (and the booking column) is classified when it's imported or edited:
+
+| Kind | Rule | Badge |
+| --- | --- | --- |
+| **Social** | The domain is facebook.com (incl. fb.com, m.facebook.com) or instagram.com | Purple **Social**. The link is also copied into the Facebook or Instagram field. |
+| **Booking** | The domain is a booking platform: zoyya, lime-booking, planator, booksy, fresha, treatwell (the list can be extended in code) | Its own **Booking** badge |
+| **No website** | Empty, or a directory listing: mojkvart.hr, polomap, goinfoweb (the list can be extended in code) | Muted **No website** flag |
+| **Web** | Anything else, including free builders (wix, netlify, etc.) | Green **Web** badge |
+
+- A lead with both a real website and a `booking_appointment_link` shows **both** badges.
+- A social or booking link found in the booking column is classified the same way. Social links go into the Facebook and Instagram fields.
+- **No website** and **Social-only** leads have nothing to audit. The flag itself is the opener.
+
+---
+
+## 8. Sending leads
+
+- A user can send **a whole list**, **selected leads** or **a single lead** to another user, chosen by username, with an **optional note**.
+- Sending **moves** the leads: their status, notes, contact details and audit all go with them. The sender doesn't keep a copy and can't see what happens to them afterwards.
+- While the transfer is **pending**, the leads stay in the sender's list, locked and marked "Sending to [username]…". The sender can cancel the transfer.
+- The recipient sees the pending transfer at the top of their Lists page, with the sender, the lead count and the note:
+  - **Accept**: a **new list** is created for the recipient. It has the original list's name (or "Leads from [username]" for a partial send) and the muted label "Sent by [username]", and the leads move into it.
+  - **Decline**: the leads are unlocked and stay with the sender. The sender gets a notification.
+- After the move, the **recipient owns the leads**: future dials are theirs, and any sale is credited to them for commission. Past dials stay with the sender.
+- The admin uses this to hand out imported lists to callers.
+
+---
+
+## 9. Admin
+
+### 9.1 Users page
+
+A table of all users (active and inactive), **filterable by month** (default: the current month):
+
+| Column | Meaning |
+| --- | --- |
+| Username / status | Active or Inactive |
+| Dials | In the selected month |
+| Positive answers | In the selected month |
+| Sales | Sold in the selected month |
+| Commission | Earned in the selected month; total paid; total owed |
+| Open follow-ups | Follow-ups due or overdue now |
+| Lost reasons | A breakdown of the month's Lost reasons |
+
+Clicking a user opens a detail view: the same stats, the list of their follow-ups (lead, demo sent date, due date), their sales and commission records, and their settings (**audits per day**, **ranking check allowed**). Actions: **Deactivate** (see [§5](#5-accounts-and-authentication)).
+
+### 9.2 Invites
+
+Enter an email to send an invite. Lists pending, accepted and revoked invites (pending first), with when the link was sent and whether it has expired (after 24 hours). A pending invite can be resent (fresh 24-hour link) or revoked (with a confirmation). See [§5](#5-accounts-and-authentication).
+
+### 9.3 Follow-ups overview
+
+The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag.
+
+### 9.4 Admin queue
+
+One page listing every **Demo awaiting** and **Pending payment** lead from all users, oldest first. Each entry shows: company, owner (the caller), status, contact channel and detail, agreed price (Pending payment), owner name, website badges and link, the caller's notes, and the audit.
+
+Actions:
+- **Mark Demo sent**: requires the **demo link** and takes an optional note. It sets `demo_sent_at` to now and schedules the follow-up for 2 days later. The caller gets a notification.
+- **Mark Sold**: opens the Sold form ([§9.5](#95-sold-and-commission)).
+
+### 9.5 Sold and commission
+
+- **Mark Sold** opens one form with:
+  - **Sale amount** in EUR, **visible only to the admin**.
+  - **Commission amount** in EUR, chosen per sale. Not asked when the lead belongs to the admin, because the admin gets no commission on their own sales.
+  - Sale date (default today).
+- The caller gets a notification ("[Company] was marked Sold").
+- **Payments** are recorded on a commission as **date + amount** (+ optional note). One payment is the default; the admin can record several **partial payments**. **Owed = commission − sum of payments.**
+- The admin can edit or delete payments and edit commission amounts.
+- An **Admin Sales page** lists all sales with the sale amount, commission, paid, owed, caller and date, filterable by month, with totals (revenue, commission, paid, owed).
+
+### 9.6 Audit controls per user
+
+- **Audits per day**: a number the admin sets per user (default 10). Further audits are blocked until the next day (Zagreb time).
+- **Ranking check allowed**: on or off per user (default off for callers).
+
+---
+
+## 10. Payments page (callers)
+
+- Summary: **total earned**, **total paid**, **total owed**.
+- A table of the caller's sales: company, sale date, **commission amount**, paid so far, owed. The sale amount is **not** shown.
+- Payment history: date, amount, note, related sale.
+- The dashboard shows a short version of the same summary.
+
+---
+
+## 11. Notifications
+
+### 11.1 In-app bell
+
+A bell in the header with an unread count. Events:
+- **Demo sent** on one of your leads (with the demo link)
+- **Sold** on one of your leads
+- **Commission payment recorded** for you
+- **Leads received** (pending transfer), **transfer declined** / **accepted**
+- **Audit finished / failed** (only for audits that ran in the background)
+
+Clicking a notification opens the related lead, list or page and marks it as read. There is also a **Mark all read** action. New notifications appear live, without a page reload.
+
+### 11.2 Morning summary email
+
+- One email per user per day at **08:00 Europe/Zagreb**, sent only if there is something to list:
+  - today's callbacks (with times)
+  - follow-ups due today
+  - **overdue callbacks** from earlier days (and overdue follow-ups)
+- Users switch it on or off in **Settings** (default on).
+- Demo sent and Sold are **not** emailed; they go to the bell only.
+
+---
+
+## 12. Web audit
+
+### 12.1 Purpose
+
+A quick audit that finds **the website weakness a caller can open the pitch with**, explained so a non-technical business owner understands it immediately. It doesn't aim to be detailed or technical, and it is **not a sales script**.
+
+### 12.2 Starting audits
+
+- **Web Audit page**: enter a URL and start. Several URLs can be entered (one per line). Each becomes its own audit, subject to the daily limit.
+- **From a lead**: Run audit / Re-run audit in the expanded view.
+- **From a list**: select leads (or all) → **Run audits**. Leads with No website or Social only are skipped automatically.
+- Before starting: an **"Include Google ranking check"** toggle (default off), shown only if the admin allows it for the user. The **search phrase** is built automatically from the lead's type and city in the report language (e.g. "frizerski salon Osijek") and can be edited.
+- Audits are matched to the user's leads by **normalized domain** (lower-case, no `www.`, no path), whichever way they were started.
+
+### 12.3 Running
+
+- Audits run as **background jobs** and take **2–5 minutes**. The user can leave the page.
+- **Progress** is shown on the Web Audit page and on the lead row (e.g. "Fetching site… → Checking speed… → Checking Google ranking… → Writing report…").
+- A batch is queued and processed a few at a time (default 2 in parallel per user).
+- If the site is down, blocks bots or times out, the audit ends as **"Couldn't audit"** with a plain reason (e.g. "The site didn't respond within 30 seconds"). A failed audit doesn't count against the daily limit.
+
+### 12.4 Output
+
+**Four ratings**, each **Good / Average / Bad**:
+
+| Category | Covers |
+| --- | --- |
+| **Design** | Looks dated or modern, organization, readability, **mobile responsiveness** |
+| **SEO** | Basic foundations (title, description, headings, mobile-friendly, indexable) and, if enabled, the Google ranking for the search phrase |
+| **Speed** | Load time and smoothness (mobile) |
+| **CTA** | How easy it is to call, book or contact (a visible phone number, booking button, contact form) |
+
+**Report:**
+- **300–600 characters**, in the user's report language (**English** by default, or **Croatian**, set in Settings).
+- Points out and explains the weakness (or weaknesses) best suited as the **opener**, and why it matters to the business.
+- **Plain language only** ("your website doesn't work properly on phones"), never developer jargon ("no semantic HTML").
+- It may mention these extra findings **when one of them makes the best opener** (they are not rating badges):
+  - **"Not secure"**: no HTTPS, so browsers show a warning
+  - **Outdated content**: e.g. "© 2016", old prices or old events
+  - **Google profile**: a low rating or few reviews compared with what's typical (from the CSV data)
+- It is not a script: no sales lines and no telling the caller what to say.
+
+### 12.5 Storage and sharing
+
+- **Re-running replaces** the previous audit for that domain (per user).
+- Audits belong to the user who ran them. When leads are **sent**, their audits go with them (the recipient gets a copy). Audits are otherwise not shared between users.
+- The **Web Audit page** lists all of the user's audits: domain or URL, date, the 4 rating badges, status, and the report (expandable). It can be filtered by status and searched by domain.
+
+### 12.6 Cost controls
+
+- A daily audit count per user, set by the admin ([§9.6](#96-audit-controls-per-user)).
+- The ranking check is opt-in per audit and must be allowed per user.
+- The AI model is configurable (Opus 5.5 by default, Sonnet 5.5 if Opus is too expensive). The token use and estimated cost of each audit are stored so the admin can check real costs.
+
+---
+
+## 13. Settings
+
+- **Profile:** username (unique), email (change with re-verification), password change.
+- **Preferences:** audit report language (English / Croatian), morning summary email on/off, theme (Dark / Light / System, default Dark), timezone (default Europe/Zagreb). Each saves as soon as it's changed.
+  - **Timezone** is a searchable list of all IANA timezones with Europe/Zagreb first, each shown with its current UTC offset.
+  - **Theme** is per device (stored in the browser, not the database).
+  - Report language and the morning email switch are saved from M1; they take effect with the audit (M8) and the morning email (M7).
+- **Log out.**
+
+---
+
+## 14. Non-functional requirements
+
+- **Responsive:** desktop first, fully usable on a phone (lead rows become cards; the status dropdown and tel: links work with one hand).
+- **Fast status changes:** a status pick updates the UI immediately, and the dial is saved in the background (optimistic UI with Undo).
+- **Security:** row-level security on every table. Callers can never read other users' leads, sale amounts or other users' commission. The service role key is used only on the server.
+- **Time:** stored in UTC, shown in the user's timezone. "Today", "this month" and "this week" follow the user's timezone; weeks start on Monday.
+- **Currency:** EUR only, formatted `€1.234,56` or `€1,234.56` depending on the user's locale (default `hr-HR`).
+- **Accessibility:** keyboard-usable dropdowns and dialogs, visible focus, colour never the only signal (badges have text).
+- **App shell** (owner decisions, 2026-12-11):
+  - Sidebar: Dashboard, Leads (the lists page, `/lists`), Web Audit, Payments, plus a collapsible **Admin** group (Users, Queue, Sales, Invites, Follow-ups) shown only to the admin. On desktop the sidebar collapses to icons.
+  - Pages that aren't built yet stay in the nav and show a "Coming soon" placeholder (Web Audit included).
+  - Mobile: the sidebar opens as a slide-in sheet from the header button. A bottom tab bar may be reconsidered in M10.
+  - Header: theme switch (Dark / Light / System), notification bell, user menu (username + role, theme, Settings, Log out).
+  - Brand: "CallScan" wordmark with a phone-search icon; fonts Noto Sans (text) and Geist Mono.
+
+---
+
+## 15. Out of scope (future ideas)
+
+- A dialer or click-to-call integration (calls are made from a personal phone for now).
+- An AI call-script generator built from the lead and its audit.
+- A currency per lead (USD for US leads) and lead-timezone callbacks.
+- A full per-lead call-history view.
+- Teams/workspaces or selling the app as SaaS.
+- Google login.
+
+---
+
+## 16. Open questions
+
+| # | Question | Current default |
+| --- | --- | --- |
+| 2 | Exact column names of Outscraper's email and social add-on | Not mapped until a sample export with the add-on is provided |
+| 3 | How many audits a batch can run in parallel | 2 per user, capped by the daily limit |
+| 4 | Ranking-check provider and cost per check | Serper.dev (cheap Google SERP API), to be confirmed in M9 |
+| 5 | Final AI model (Opus 5.5 vs Sonnet 5.5) | Opus 5.5, then compare real costs after ~20 audits |
+
+---
+
+## 17. Build plan & status
+
+Agents: **tick items as they're finished** (`[x]`) and add a short note if something deviates from this PRD. Build one milestone at a time, and finish each with lint, typecheck and build passing.
+
+### M0: Foundation
+Detailed plan: [tasks/M0-foundation.md](../tasks/M0-foundation.md).
+- [x] Theme provider (next-themes, dark default), fonts, app metadata ("CallScan")
+- [x] App shell: sidebar navigation (Dashboard, Lists, Web Audit, Payments, Admin*), header with the notification bell and the user menu, mobile nav. The bell is UI only until M7. The sidebar's open/collapsed state isn't restored after reload (reading its cookie would make the whole shell dynamic).
+- [x] Supabase clients (server, browser, admin) and `proxy.ts` session refresh and auth redirects. **Pulled forward from M1:** a bare email + password login page and Log out, so the shell can be used.
+- [x] Status and badge colour tokens in `globals.css`
+- [x] Base migration: extensions, enums, `profiles`, helper functions (`is_admin()`). Only `citext` is installed now; `pg_cron` and `pg_net` come with M7/M8. `is_admin()` is `security invoker` (see DB.md).
+- [x] Generated DB types and `.env.example`
+
+### M1: Auth and accounts
+- [x] Login, password reset, set-new-password pages (a bare login already exists from M0; M1 finishes it). Email links land on `/auth/confirm` (token-hash flow), using the templates in `supabase/templates/`.
+- [x] Admin invite flow (invite email → onboarding page: username and password), with resend and revoke. **Needs the one-time Supabase dashboard setup** in [supabase/templates/README.md](../supabase/templates/README.md). Until Resend SMTP (M7), Supabase's built-in mailer only delivers to members of the Supabase organization, about 2 emails an hour.
+- [x] Settings page (username, email, password, preferences, logout)
+- Detailed plan: [tasks/M1-auth-accounts.md](../tasks/M1-auth-accounts.md). Deactivate user **moved to M5** (owner, 2026-12-11), since it needs the Users page and leads.
+
+### M2: Lists and CSV import
+Detailed plan: [tasks/M2-lists-import.md](../tasks/M2-lists-import.md) (4 tasks, one session each).
+- [x] Lists page (list cards, create, rename, delete): a table on desktop and cards on mobile, plus a read-only `/lists/[listId]` page with pagination (M2 task 1)
+- [x] CSV parser, column mapping and website classifier (with unit tests): pure `lib/csv`, `lib/website`, `lib/phone.ts` and `lib/hours.ts`, tested against the sample exports (M2 task 2). No UI yet; task 3 uses them.
+- [x] Import preview with automatic skips, team-wide duplicate check, result summary and viewable skipped rows (M2 task 3): `/lists/import`, new or existing list, re-checked on the server, an Imports section on the list page. **The task 3 RLS script still needs the owner's run** (see the task file).
+- [x] Blank template download, export CSV, merge lists (M2 task 4): export is a GET route `/lists/export?ids=…`. `merge_lists` is applied. **Still open:** the owner's run of the task 4 RLS script, and a browser check of a successful merge (see the task file).
+
+### M3: Leads, statuses and calls
+- [ ] Lead table (pagination, filters, sort, bulk select, mobile cards)
+- [ ] Add, edit and delete lead; expanded view with notes and contact details
+- [ ] Status dropdown with required-field dialogs, dial logging, 10-second Undo, Lost reasons
+- [ ] Call count and last outcome, Open now / Closed
+- [ ] Follow-up scheduling and display
+
+### M4: Dashboard
+- [ ] Stat cards (incl. the red tint on Call later today) and earnings summary
+- [ ] Comparison graph (metric/period selectors, cumulative, faded remainder)
+- [ ] Overdue callbacks, Call later today, follow-ups due, Recent activity
+- [ ] Admin Me / Team switch
+
+### M5: Admin
+- [ ] Users page with month filter and user detail
+- [ ] Deactivate user (move or delete leads, ban login) and Reactivate; a deactivated user's login shows "This account has been deactivated. Contact your admin." (moved from M1)
+- [ ] Admin queue (Demo awaiting / Pending payment) with Demo sent and Sold actions
+- [ ] Sold form, commission, payments (partial), Admin Sales page
+- [ ] Caller Payments page
+- [ ] Per-user audit limit and ranking permission
+
+### M6: Sending leads
+- [ ] Send whole list / selected / single lead with a note
+- [ ] Pending transfers: accept, decline, cancel; "Sent by" label
+
+### M7: Notifications and email
+- [ ] Notifications table, bell with realtime updates
+- [ ] Morning summary email (hourly cron, 08:00 local) and settings toggle
+- [ ] Auth emails through custom SMTP
+
+### M8: Web audit
+- [ ] Audit job table and the worker route (fetch → PageSpeed → AI → save)
+- [ ] Claude analysis with structured output (ratings and report, EN/HR)
+- [ ] Web Audit page (single and multiple URLs, list, progress, failures)
+- [ ] Run from a lead or list selection; domain matching; daily limit
+- [ ] Audit shown in the lead's expanded view; audit copied on transfer
+
+### M9: Ranking check
+- [ ] SERP provider integration, search-phrase builder, per-user permission
+
+### M10: Polish
+- [ ] Empty, loading and error states everywhere; mobile pass; accessibility pass
+- [ ] Cost review of audits; final model choice

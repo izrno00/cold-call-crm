@@ -1,0 +1,135 @@
+"use server"
+
+import { redirect } from "next/navigation"
+
+import type { ActionResult } from "@/lib/action-result"
+import { authConfirmUrl } from "@/lib/app-url"
+import { authErrorMessage } from "@/lib/auth-errors"
+import { getSessionUser } from "@/lib/auth"
+import { safeNextPath } from "@/lib/safe-next-path"
+import { createClient } from "@/lib/supabase/server"
+import { createStatelessClient } from "@/lib/supabase/stateless"
+
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  newPasswordSchema,
+  onboardingSchema,
+  type ForgotPasswordInput,
+  type LoginInput,
+  type NewPasswordInput,
+  type OnboardingInput,
+} from "./schemas"
+
+export async function signIn(
+  input: LoginInput,
+  next?: string
+): Promise<ActionResult> {
+  const parsed = loginSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: "Check the email and password." }
+
+  const supabase = await createClient()
+  const { error } = await supabase.auth.signInWithPassword(parsed.data)
+  if (error) {
+    if (error.status === 429) return { ok: false, error: authErrorMessage(error, "") }
+    // Don't reveal whether the email exists.
+    return { ok: false, error: "Wrong email or password." }
+  }
+
+  redirect(safeNextPath(next))
+}
+
+export async function signOut(): Promise<void> {
+  const supabase = await createClient()
+  await supabase.auth.signOut({ scope: "local" })
+  redirect("/login")
+}
+
+/**
+ * Always reports success, so the page never reveals whether an email has an
+ * account. Only rate limits are shown (they say nothing about the account).
+ */
+export async function requestPasswordReset(
+  input: ForgotPasswordInput
+): Promise<ActionResult> {
+  const parsed = forgotPasswordSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: "Enter a valid email." }
+
+  // Stateless client: no PKCE verifier cookie, the link works in any browser.
+  const supabase = createStatelessClient()
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    parsed.data.email,
+    { redirectTo: authConfirmUrl() }
+  )
+  if (error) {
+    console.warn("[requestPasswordReset]", error.code ?? error.status)
+    if (error.status === 429)
+      return { ok: false, error: authErrorMessage(error, "") }
+  }
+  return { ok: true }
+}
+
+/** Sets a new password after a reset link signed the user in. */
+export async function resetPassword(
+  input: NewPasswordInput
+): Promise<ActionResult> {
+  await getSessionUser()
+  const parsed = newPasswordSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: "Check the password fields." }
+
+  const supabase = await createClient()
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.password,
+  })
+  if (error) {
+    return {
+      ok: false,
+      error: authErrorMessage(error, "Couldn't update the password. Try again."),
+    }
+  }
+  // Anyone else signed in with the old password is signed out.
+  await supabase.auth.signOut({ scope: "others" })
+
+  redirect("/dashboard?toast=password_updated")
+}
+
+/**
+ * Invite landing: sets the password, then the username. In that order, so a
+ * failure never leaves a user with a username (past the onboarding gate) but
+ * no password they know.
+ */
+export async function completeOnboarding(
+  input: OnboardingInput
+): Promise<ActionResult> {
+  const user = await getSessionUser()
+  if (user.username !== null) redirect("/dashboard")
+
+  const parsed = onboardingSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: "Check the fields above." }
+
+  const supabase = await createClient()
+  const { error: passwordError } = await supabase.auth.updateUser({
+    password: parsed.data.password,
+  })
+  if (passwordError && passwordError.code !== "same_password") {
+    return {
+      ok: false,
+      error: authErrorMessage(passwordError, "Couldn't save the password. Try again."),
+    }
+  }
+
+  // RLS + column grant: users may set only their own username. The
+  // on_profile_onboarded trigger marks the invite accepted.
+  const { error: usernameError } = await supabase
+    .from("profiles")
+    .update({ username: parsed.data.username })
+    .eq("id", user.id)
+  if (usernameError) {
+    if (usernameError.code === "23505")
+      return { ok: false, error: "That username is taken.", field: "username" }
+    console.error("[completeOnboarding] username", usernameError.code)
+    return { ok: false, error: "Couldn't save the username. Try again." }
+  }
+
+  redirect("/dashboard?toast=welcome")
+}
