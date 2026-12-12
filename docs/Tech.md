@@ -32,8 +32,8 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 | `react-hook-form`, `@hookform/resolvers` | Forms, with the shadcn **Field** components | M0 ✅ (pulled forward for the login form) |
 | `papaparse` (+ `@types/papaparse`) | CSV parsing in the browser for the import preview (`lib/csv/read.ts`). The delimiter is picked from the header line, not by Papa's guess (see below). | M2 ✅ |
 | `libphonenumber-js` | Normalizing phones to E.164 for duplicate checks (`lib/phone.ts`, the `/min` metadata) | M2 ✅ |
-| `@tanstack/react-table` | Lead table (shadcn Table + TanStack) | M3 |
-| `date-fns`, `@date-fns/tz` | Formatting and timezone math (Europe/Zagreb) | M3 |
+| `@tanstack/react-table` | Lead table (shadcn Table + TanStack). **v9**: `useTable` + `tableFeatures`, not the v8 `useReactTable` most examples show. Filtering, sorting and paging stay on the server. | M3 ✅ |
+| `date-fns`, `@date-fns/tz` | Day and clock-time math in a user's timezone (`lib/time.ts`: `TZDate`, `startOfDay`, `addDays`). Display formatting stays with `Intl` (`lib/format-date.ts`). `react-day-picker` v10 (the shadcn `calendar`) also uses them. | M3 ✅ |
 | `recharts` | Installed by the shadcn `chart` component | M4 |
 | `sonner` | Installed by the shadcn `sonner` component (toasts, later the Undo toast) | M1 ✅ (pulled forward from M3) |
 | `resend` | Morning email | M7 |
@@ -44,7 +44,7 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 
 The installed `cn` package (`lib/utils.ts` re-exports `cn` from it) was added by the shadcn preset. Keep using `@/lib/utils`.
 
-shadcn components installed in M0: avatar, badge, button, card, collapsible, dropdown-menu, empty, field, input, label, popover, separator, sheet, sidebar, skeleton, tooltip. Added in M1: sonner, table, alert-dialog, switch, radio-group, select, combobox, input-group (+ textarea, its dependency), spinner. Added in M2: dialog, pagination, checkbox (task 1), tabs (task 3).
+shadcn components installed in M0: avatar, badge, button, card, collapsible, dropdown-menu, empty, field, input, label, popover, separator, sheet, sidebar, skeleton, tooltip. Added in M1: sonner, table, alert-dialog, switch, radio-group, select, combobox, input-group (+ textarea, its dependency), spinner. Added in M2: dialog, pagination, checkbox (task 1), tabs (task 3). Added in M3: alert (task 2), calendar (task 3; it type-checks with react-day-picker v10 as generated).
 
 **Hand-edited `components/ui` file:** `spinner.tsx` (M1). The generated component types its props as `React.ComponentProps<"svg">`, which doesn't fit the Remix icon's props (`children` clash) and fails `tsc`. The only change is the prop type: `React.ComponentProps<typeof RiLoaderLine>`. Re-adding it with the CLI brings the error back. `hooks/use-mobile.ts` (generated with the sidebar) was rewritten with `useSyncExternalStore`, same API, because the generated version fails the `react-hooks/set-state-in-effect` lint rule. Re-adding the sidebar with the CLI would bring that back.
 
@@ -86,9 +86,13 @@ components/
   flash-toast.tsx            # ?toast=<key> → Sonner toast, then removes the param
   status-badge.tsx  website-badge.tsx   # badges on the --status-* / --site-* tokens
   lead-website-badges.tsx  no-data.tsx  # a lead's website badges (kind + Booking, linked); muted "No data"
-  ...                        # other shared composed components (money, etc.)
+  responsive-dialog.tsx      # pop-up: a Dialog from `md` up, a bottom Sheet on phones (use DialogFooter for its buttons)
+  ...                        # other shared composed components
 hooks/
   use-mobile.ts              # used by the shadcn sidebar
+  use-now.ts                 # useNow(serverNow): the time to the minute, ticking; the server's value is used for hydration
+  use-page-hidden.ts         # usePageHidden(): whether Next has hidden the page, and a callback when the user comes back
+  use-transient-open.ts      # useTransientOpen / useTransientState: dialog and menu state that resets when Next hides the page
 features/
   <module>/                  # auth, invites, settings, lists, leads, import, dashboard, admin, transfers, notifications, audits, payments
     actions.ts               # 'use server' Server Actions (zod-validated)
@@ -122,10 +126,19 @@ lib/
                              #   several lists), export file name + Content-Disposition (RFC 5987 UTF-8 name with an ASCII fallback)
     numbers.ts               #   decimal-comma parse/format
   website/                   # hosts.ts (extendable lists), normalize.ts (cleanUrl, normalizeDomain), classify.ts (pure, tested)
+  leads/                     # pure, tested (M3): view.ts (lead table URL state, paging with `shift`), rows.ts (merging server rows with rows changed in the view),
+                             #   form.ts (Add/Edit lead form ↔ columns on top of mapRow, contact-field cleaning), status-details.ts (which status fields the expanded view shows),
+                             #   status-pick.ts (a status pick → `set_lead_status` details, demo-contact defaults, price and demo-link parsing, the optimistic row patch of a quick pick),
+                             #   reminder.ts (the callback or follow-up line under the status badge: upcoming, due, overdue)
+  format-date.ts             # formatDateTime / formatDay in a given IANA timezone, tested
+  search.ts                  # searchPattern(): typed text → `ilike` pattern for leads.search_key, tested
+  download.ts                # downloadCsv(): saves CSV text from the browser
   phone.ts                   # E.164 normalization (row country → HR fallback), tested
-  hours.ts                   # parseWorkingHours(): Outscraper JSON / csv-compatible / own JSON → { mon: [["09:00","17:00"]], … }, tested. Open now / next opening comes in M3.
-  time.ts                    # user-timezone helpers, period ranges (Monday weeks)
-  money.ts                   # EUR formatting
+  hours.ts                   # parseWorkingHours(): Outscraper JSON / csv-compatible / own JSON → { mon: [["09:00","17:00"]], … }, tested; storedWorkingHours() reads the stored JSON back
+  open-now.ts                # openState() / openLabel(): "Open", "Opens 9:00", "Closed" from the hours, in Europe/Zagreb for every lead, tested
+  server-now.ts              # serverNow(): the request's time (server-only, `io()`), passed to `useNow`
+  time.ts                    # user-timezone helpers, tested incl. both daylight-saving changes: start of day, add days, day + time ↔ UTC, the Call later quick picks and default time (M3). Period ranges for the dashboard come in M4.
+  money.ts                   # formatMoney(): EUR in hr-HR, tested
   audit/                     # fetcher, pagespeed, serp, claude prompt + schema, pipeline steps
   email/                     # Resend client + morning summary template
 proxy.ts                     # session refresh + auth redirects (Next 16 "proxy", formerly middleware)
@@ -159,9 +172,12 @@ Conventions:
   - Components that read cookies (the Supabase session) must render inside a `<Suspense>` boundary, so the static shell (layout, nav skeleton) streams first. Each page provides skeleton fallbacks built from the shadcn `skeleton` component.
   - Don't export `runtime` from any route. Cache Components requires the Node.js runtime and rejects the `runtime` segment config.
   - Long route handlers export `maxDuration` (see the audit worker).
-- **Optimistic UI:** status picks use React `useOptimistic` plus a Server Action, then show a Sonner toast with **Undo** (10 s) that calls `undo_status_change`.
+- **Lead rows live in client state** (`features/leads/components/leads-view.tsx`). Server rows are merged in, and a row changed in this view keeps its place even if it no longer matches the filter (`lib/leads/rows.ts`). Status picks (M3 task 3) patch the row from the Server Action's result without `refresh()`, then show a Sonner toast with **Undo** (10 s) that calls `undo_status_change`.
+- **One lead can be on two pages** (its list, and `/lists?q=…`), and Next keeps both mounted. A lead view reloads its rows when the user comes back to it, and a status saved or undone from a hidden view refreshes the page on screen (`hooks/use-page-hidden.ts`).
+- **The current time is never read during render.** Pages pass `serverNow()` to `LeadsView`, and rows read the ticking time from `LeadDisplayContext` (with the timezone, and whether to name each lead's list).
+- **Lead queries always filter by `owner_id`.** The admin's RLS policy also returns callers' leads in active statuses, so RLS alone would mix them into the admin's own lists, counts and exports.
 - **Realtime:** the notification bell and audit progress subscribe to Supabase Realtime `postgres_changes` on `notifications` and `audits`, filtered by `user_id` / `owner_id`. RLS applies to Realtime.
-- **Pagination:** server-side with `range()`. Filters and sort are kept in URL search params, so pages can be shared and the back button works.
+- **Pagination:** server-side with `range()`. Search, filters, sort and page are kept in URL search params (`lib/leads/view.ts`), so pages can be shared and the back button works. Page links are `next/link`, so the selection and toasts survive a page change. Links to later pages carry `shift`, the number of rows that left the filter while calling, so the next page doesn't skip leads.
 
 ---
 

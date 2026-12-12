@@ -128,6 +128,11 @@ function fromNormalized(obj: Record<string, unknown>): WorkingHours | null {
   return week
 }
 
+/** The stored `leads.working_hours` (JSON from the database), or null if unknown. */
+export function storedWorkingHours(value: unknown): WorkingHours | null {
+  return isRecord(value) ? fromNormalized(value) : null
+}
+
 /** Outscraper's `{"Monday": ["9AM-5PM"], …, "Sunday": ["Closed"]}`. */
 function fromOutscraperJson(obj: Record<string, unknown>): WorkingHours | null {
   const keys = Object.keys(obj)
@@ -179,7 +184,7 @@ function fromCsvCompatible(text: string): WorkingHours | null {
  * Parses working hours from the CSV (`working_hours` JSON, then the
  * `working_hours_csv_compatible` fallback). Also accepts the app's own
  * normalized JSON, so exported files re-import. Unknown input → `null`.
- * Open now / next opening is computed elsewhere (M3).
+ * Open now / next opening is in `open-now.ts`.
  */
 export function parseWorkingHours(
   json?: string | null,

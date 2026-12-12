@@ -11,13 +11,12 @@ import {
 
 import { ImportButton } from "@/features/import/components/import-button"
 
-import { listLists } from "../queries"
+import type { ListSummary } from "../queries"
 import { CreateListDialog } from "./create-list-dialog"
 import { ListsView } from "./lists-view"
 
-export async function ListsTable() {
-  const lists = await listLists()
-
+/** The user's lists, or how to start when there are none. */
+export function ListsTable({ lists }: { lists: ListSummary[] }) {
   if (lists.length === 0) {
     return (
       <Empty className="border border-dashed">

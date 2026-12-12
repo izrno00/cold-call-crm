@@ -35,7 +35,7 @@ function decodeRepeatedly(value: string): string {
 }
 
 /** A public host name: dotted, letters/digits/hyphens, alphabetic TLD. */
-function isPlausibleHost(host: string): boolean {
+export function isPlausibleHost(host: string): boolean {
   if (!/^[a-z0-9.-]+$/.test(host)) return false
   const labels = host.split(".")
   if (labels.length < 2 || labels.some((l) => l === "")) return false

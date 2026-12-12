@@ -1,6 +1,6 @@
 # CallScan: Product Requirements (PRD)
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 Status: approved baseline. This file is the source of truth for **what** to build. [Tech.md](Tech.md) covers **how**, and [DB.md](DB.md) covers the data model.
 
 Sources, in order of authority (later items lose on conflict):
@@ -76,7 +76,7 @@ The admin **cannot** browse or edit other users' lists. Their only views of othe
 | **Positive answer** | A dial whose resulting status is **Demo awaiting** or **Pending payment**. Sold is *not* a positive answer. |
 | **Sale** | A lead the admin marked **Sold**. It is counted by the month of the sale. |
 | **Callback** | A Call later lead with a scheduled date and time. A callback is **overdue** if its time has passed and nobody has called the lead since. |
-| **Follow-up** | A reminder to call a lead 2 days after the admin marked it **Demo sent**. |
+| **Follow-up** | A reminder to call a lead 2 days after the admin marked it **Demo sent**. It stays due for 3 days, then it's overdue (see [§4.4](#44-follow-ups)). |
 | **Transfer** | Sending leads (a whole list, some leads or one lead) to another user. |
 | **Web audit** | The AI's review of a website: 4 ratings and a short plain-language report. |
 | **Demo** | A free preview version of the lead's new website, built and deployed by the admin. |
@@ -106,6 +106,11 @@ Rules:
 - Pending payment can be set directly from a call, without a demo.
 - Lost can be changed back, because callers sometimes pick it by mistake.
 - Only the user who set a status sees prompts for its required fields. Values entered earlier (e.g. a demo contact) are pre-filled.
+- **New** and **No answer** save at once. Call later, Demo awaiting, Pending payment and Lost open a pop-up that also shows the lead's note, so one step covers the whole call. Closing the pop-up without saving changes nothing and counts no call.
+- **Call later** offers quick picks (In 1 hour, Tomorrow, In 2 days, Next week) plus a calendar and a time, in the user's timezone. Past times can't be picked.
+- **Demo contact** is pre-filled from the lead's own contact details. A new one is saved to the lead if that field was empty.
+- **Lost** shows the six reasons plus **Skip**.
+- **Demo sent** (admin) has its own "Not a call" group in the dropdown. Sending a demo again starts from the last link and note.
 - Nothing happens automatically after repeated No answers. A lead never becomes Lost on its own.
 
 ### 4.2 Dial rules
@@ -113,7 +118,7 @@ Rules:
 - **Picking a status is logging the call.** There is no separate "Log call" button.
 - Every pick by a caller counts as one dial, including picking the same status again (e.g. No answer twice, or moving a callback to a new time).
 - Picks of the admin-only statuses (Demo sent, Sold) don't count.
-- **Undo:** after every pick, a toast offers **Undo** for about 10 seconds. Undo removes that dial and restores the lead's previous status and fields. After that, the dial stays for good.
+- **Undo:** after every pick, a toast offers **Undo** for about 10 seconds. Undo removes that dial and restores the lead's previous status and fields (a note or contact detail typed in the pop-up is kept). After that, the dial stays for good.
 - Dials stay in the stats when their lead or list is deleted, or when the lead is sent to another user. A dial belongs to the user who made it.
 - Each lead row shows its **call count** and **last outcome**, e.g. "3 calls · last: No answer, 2 days ago". There is no full call-history view (out of scope).
 
@@ -133,6 +138,15 @@ Rules:
 Website badges ([§7.4](#74-website-classification)): **Web** green, **Social** purple, **Booking** teal, **No website** muted (dashed outline).
 
 Colours are defined once as CSS variables (`--status-*` and `--site-*` in `app/globals.css`, light and dark; see the UI rules in [AGENTS.md](../AGENTS.md)). Changing the palette must be a one-file change. Every badge also shows its text, so colour is never the only signal.
+
+### 4.4 Follow-ups
+
+Owner decisions, 2026-12-11:
+- A follow-up becomes **due on the 2nd calendar day** after Demo sent, stays **due for 3 days**, and is **overdue** after that. Example: sent on Monday the 14th, due on the 16th, 17th and 18th, overdue from the 19th. Days follow the lead owner's timezone.
+- **No answer** on a lead with an open follow-up moves the follow-up to the next day (its 3 days start again), and the row keeps a small "Demo sent" marker.
+- Any other status clears the follow-up.
+- The lead row shows the follow-up, and whether it's due or overdue. Callbacks are shown the same way.
+- While a follow-up is open, the expanded view keeps showing the demo link, sent date and admin's note, also after a No answer.
 
 ---
 
@@ -160,7 +174,12 @@ Colours are defined once as CSS variables (`--status-*` and `--site-*` in `app/g
 
 ## 6. Dashboard
 
-What's happening this month and what needs doing today. From top to bottom:
+What's happening this month and what needs doing today. Details below were confirmed by the owner on 2026-12-12 (M4 Q&A).
+
+- **No live updates.** The page reloads its data after the user's own status picks, and when the user returns to the page or the browser tab. Overdue labels update every minute.
+- The chosen metric, period and Me / Team are kept in the URL, so they survive a reload. Opening Dashboard from the sidebar starts with the defaults.
+
+From top to bottom:
 
 ### 6.1 Stat cards
 
@@ -169,24 +188,34 @@ What's happening this month and what needs doing today. From top to bottom:
 | **Dials this month** | Dials made in the current calendar month |
 | **Positive answers** | This month's dials that resulted in Demo awaiting or Pending payment |
 | **Sales this month** | Leads marked Sold this month, counted by the month of the sale and credited to the lead's owner |
-| **Call later today** | Callbacks scheduled for today **that haven't been called yet**. The card is tinted slightly red when the count is above 0. |
+| **Call later today** | Callbacks scheduled for today **that haven't been called yet**, including those whose time has already passed. A second line shows all overdue callbacks, earlier days included ("3 overdue"). The card is tinted slightly red when the count is above 0. |
 
-Plus a small **earnings summary** for callers: commission earned this month, paid, and owed in total (links to Payments).
+The first three cards also show, in small text, the comparison with the same day of last month ("12 more than by this day last month").
 
-**Admin:** a **Me / Team** switch above the cards. *Me* shows the admin's own numbers. *Team* shows totals for all users. The admin's earnings summary shows total commission owed to the team instead.
+Plus a small **earnings summary** for callers: commission earned this month, paid, and owed in total (links to Payments). It comes with M5; until then the Sales card and the Sales graph show 0.
+
+**Admin:** a **Me / Team** switch above the cards. *Me* shows the admin's own numbers. *Team* shows totals for all users, including deactivated ones. The default is *Me*. The admin's earnings summary shows total commission owed to the team instead.
 
 ### 6.2 Comparison graph
 
 - A cumulative line graph comparing **the current period so far** with **the same days of the previous period**. The rest of the previous period continues as a **faded line**, so the pace can be compared.
-- **Metric selector:** Dials, Positive answers or Sales. One metric at a time.
-- **Period selector:** Month (this month vs last month) or Week (this week vs last week). **Weeks start on Monday.**
-- The x-axis is the day of the period. The y-axis is the running total.
+- **Metric selector:** Dials, Positive answers or Sales. One metric at a time. It opens on Dials.
+- **Period selector:** Month (this month vs last month) or Week (this week vs last week). **Weeks start on Monday.** It opens on Month.
+- The x-axis is the day of the period and runs to the end of the longer month; each line stops at its own last day. The y-axis is the running total. Today's calls so far are included.
+- A line above the graph gives the result: "84 dials, 12 more than by this day last month". If last month was shorter (31 March), the comparison is with all of it.
 
 ### 6.3 Lists under the graph
 
 - **Overdue callbacks**: Call later leads whose time has passed and that haven't been called since, oldest first, with a red "Overdue" badge. The section is hidden when there are none.
-- **Call later today** and **Follow-ups due**: today's callbacks with their times, and today's (and overdue) follow-ups. Clicking an item opens the lead.
-- **Recent activity**: the latest dials, newest first, each with the lead and its resulting status. It shows only as many as fit in the container (about 6), with no scrolling.
+- **Call later today**: today's callbacks whose time hasn't passed yet, by time. One missed earlier today is listed only under Overdue callbacks.
+- **Follow-ups**: follow-ups that are due or overdue, overdue first.
+- **Recent activity**: the latest 6 calls, newest first, each with the lead, its resulting status and how long ago. Calls only, so Demo sent isn't listed. There's no scrolling. A deleted lead shows its name but can't be opened.
+
+The first three sections show 5 items each, with the company, phone, time and status. **Show all** opens the whole list in a panel from the right (a bottom sheet on mobile).
+
+- **Opening a lead** shows it in the same kind of panel, with the details of the expanded row ([§7.3](#73-lead-row-and-fields)) and a link to its list.
+- **Calls can be recorded here** with the status badge, with the usual pop-ups and 10-second Undo. The item stays until the Undo time ends, then leaves the list. The cards, graph and Recent activity update too.
+- **In Team mode** (admin), Recent activity shows everyone's calls with the username, and callers' leads can't be opened. The callbacks and follow-ups stay the admin's own, labelled "Yours", while the Call later today card counts the whole team's.
 
 All "today" calculations use the user's timezone (default Europe/Zagreb).
 
@@ -272,12 +301,18 @@ Visible on the row (empty fields show a muted **"No data"**):
 - **Status details**: the callback date and time; the demo channel, contact, demo link, sent date and admin note; the agreed price; the lost reason, as they apply.
 - **Web audit**: 4 rating badges and the report, or its progress, or "Couldn't audit: [reason]", plus **Run audit** / **Re-run audit** buttons.
 
+**Desktop columns** (owner, 2026-12-11): Company (type under it), Phone (open hours under it), Website, Owner name, City (country under it), Status, Calls with the Google link at the end. Clicking a row expands it, one at a time.
+
 **List tools:**
+- **Search:** by company, phone or owner name. One box in each list, and one on the Leads page that covers all the user's lists. While it has text, the matching leads are shown instead of the lists, each with a link to its list.
 - **Filters:** status (multi-select) and website (Web / Social / Booking / No website).
-- **Sort:** by company, status, last call, callback time, city or date added.
-- **Bulk select:** delete, send to a user, run audits, export.
+- **Sort:** by company, status, last call, callback time, city or date added. The default is the file order.
+- After a status pick, the row **stays in place** even if it no longer matches the filter, until the filter, sort or page changes.
+- **Bulk select:** delete, send to a user (M6), run audits (M8), export. Select the page or every lead that matches the filter. There is no bulk status change, because every pick counts as a call.
 - **Pagination:** 50 rows per page by default.
-- **Add lead** manually (a form with the template fields), **Edit** any field, **Delete** a lead.
+- **Add lead** manually (a form with the template fields), **Edit** any visible field (working hours and rating can't be edited), **Delete** a lead.
+  - Company and phone are required. If the phone already exists in the team, the form shows "Already in [list] of [username]" with an **Add anyway** button.
+  - Deleting leads in Demo awaiting, Demo sent, Pending payment or Sold is allowed, with a warning that shows the counts.
 
 ### 7.4 Website classification
 
@@ -333,7 +368,7 @@ Enter an email to send an invite. Lists pending, accepted and revoked invites (p
 
 ### 9.3 Follow-ups overview
 
-The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag.
+The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag ([§4.4](#44-follow-ups)). Built in M5.
 
 ### 9.4 Admin queue
 
@@ -515,7 +550,7 @@ Detailed plan: [tasks/M0-foundation.md](../tasks/M0-foundation.md).
 
 ### M1: Auth and accounts
 - [x] Login, password reset, set-new-password pages (a bare login already exists from M0; M1 finishes it). Email links land on `/auth/confirm` (token-hash flow), using the templates in `supabase/templates/`.
-- [x] Admin invite flow (invite email → onboarding page: username and password), with resend and revoke. **Needs the one-time Supabase dashboard setup** in [supabase/templates/README.md](../supabase/templates/README.md). Until Resend SMTP (M7), Supabase's built-in mailer only delivers to members of the Supabase organization, about 2 emails an hour.
+- [x] Admin invite flow (invite email → onboarding page: username and password), with resend and revoke. The one-time Supabase dashboard setup in [supabase/templates/README.md](../supabase/templates/README.md) is done for this project (2026-12-12). Until Resend SMTP (M7), Supabase's built-in mailer only delivers to members of the Supabase organization, about 2 emails an hour.
 - [x] Settings page (username, email, password, preferences, logout)
 - Detailed plan: [tasks/M1-auth-accounts.md](../tasks/M1-auth-accounts.md). Deactivate user **moved to M5** (owner, 2026-12-11), since it needs the Users page and leads.
 
@@ -523,28 +558,32 @@ Detailed plan: [tasks/M0-foundation.md](../tasks/M0-foundation.md).
 Detailed plan: [tasks/M2-lists-import.md](../tasks/M2-lists-import.md) (4 tasks, one session each).
 - [x] Lists page (list cards, create, rename, delete): a table on desktop and cards on mobile, plus a read-only `/lists/[listId]` page with pagination (M2 task 1)
 - [x] CSV parser, column mapping and website classifier (with unit tests): pure `lib/csv`, `lib/website`, `lib/phone.ts` and `lib/hours.ts`, tested against the sample exports (M2 task 2). No UI yet; task 3 uses them.
-- [x] Import preview with automatic skips, team-wide duplicate check, result summary and viewable skipped rows (M2 task 3): `/lists/import`, new or existing list, re-checked on the server, an Imports section on the list page. **The task 3 RLS script still needs the owner's run** (see the task file).
-- [x] Blank template download, export CSV, merge lists (M2 task 4): export is a GET route `/lists/export?ids=…`. `merge_lists` is applied. **Still open:** the owner's run of the task 4 RLS script, and a browser check of a successful merge (see the task file).
+- [x] Import preview with automatic skips, team-wide duplicate check, result summary and viewable skipped rows (M2 task 3): `/lists/import`, new or existing list, re-checked on the server, an Imports section on the list page.
+- [x] Blank template download, export CSV, merge lists (M2 task 4): export is a GET route `/lists/export?ids=…`. `merge_lists` is applied, and a successful merge was checked in the browser in M3 task 1.
 
 ### M3: Leads, statuses and calls
-- [ ] Lead table (pagination, filters, sort, bulk select, mobile cards)
-- [ ] Add, edit and delete lead; expanded view with notes and contact details
-- [ ] Status dropdown with required-field dialogs, dial logging, 10-second Undo, Lost reasons
-- [ ] Call count and last outcome, Open now / Closed
-- [ ] Follow-up scheduling and display
+Detailed plan: [tasks/M3-leads-statuses-calls.md](../tasks/M3-leads-statuses-calls.md) (5 tasks, one session each, one per item below). In M3 the admin can set Demo sent on their **own** leads only; callers' leads and Sold come with the M5 queue.
+- [x] Lead table (pagination, filters, sort, bulk select, mobile cards), with search in a list and export of selected leads (M3 task 1). Bulk delete was added in task 2.
+- [x] Add, edit and delete lead; expanded view with notes and contact details (M3 task 2)
+- [x] Status dropdown with required-field dialogs, dial logging, 10-second Undo, Lost reasons (M3 task 3). Deviation: the four pop-ups stay open until the server answers; New and No answer change the row at once. Undo works within 15 s (10 s toast + margin)
+- [x] Call count and last outcome, Open now / Closed, callback reminders under the status, search across all lists on the Leads page (M3 task 4). On desktop the last outcome is on a second line under the call count ("3 calls" / "No answer, 2 days ago"); cards show it on one line.
+- [x] Follow-up scheduling and display, and Demo sent on the admin's own leads (M3 task 5). Milestone walk-through done as the admin and as a caller (2026-12-12).
 
 ### M4: Dashboard
-- [ ] Stat cards (incl. the red tint on Call later today) and earnings summary
-- [ ] Comparison graph (metric/period selectors, cumulative, faded remainder)
-- [ ] Overdue callbacks, Call later today, follow-ups due, Recent activity
-- [ ] Admin Me / Team switch
+Detailed plan: [tasks/M4-dashboard.md](../tasks/M4-dashboard.md) (4 tasks, one session each, one per item below). The earnings summary **moved to M5** (owner, 2026-12-12), since it needs the commission tables.
+- [ ] Stat cards (incl. the red tint on Call later today) (M4 task 1)
+- [ ] Comparison graph (metric/period selectors, cumulative, faded remainder) (M4 task 2)
+- [ ] Overdue callbacks, Call later today, follow-ups due, Recent activity, lead side panel (M4 task 3)
+- [ ] Admin Me / Team switch (M4 task 4)
 
 ### M5: Admin
 - [ ] Users page with month filter and user detail
 - [ ] Deactivate user (move or delete leads, ban login) and Reactivate; a deactivated user's login shows "This account has been deactivated. Contact your admin." (moved from M1)
 - [ ] Admin queue (Demo awaiting / Pending payment) with Demo sent and Sold actions
+- [ ] Admin Follow-ups page (§9.3): all follow-ups grouped by user, with due date and overdue flag
 - [ ] Sold form, commission, payments (partial), Admin Sales page
 - [ ] Caller Payments page
+- [ ] Dashboard: real sales numbers (fill `sales` in `dashboard_daily`) and the earnings summary (moved from M4)
 - [ ] Per-user audit limit and ranking permission
 
 ### M6: Sending leads

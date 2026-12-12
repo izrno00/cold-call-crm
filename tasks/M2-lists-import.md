@@ -2,7 +2,7 @@
 
 ## Status
 
-**All 4 tasks built.** Still open, all on the owner's side (see Deviations): the RLS script runs for tasks 1, 3 and 4; and the end-to-end milestone check, including a successful Merge. M2 closes when those pass. **4 tasks, one agent/session each.** Run them in order: 1 → 2 → 3 → 4. Tasks 1 and 2 don't depend on each other, so they can also run in parallel. Each session ticks its own items here and in PRD §17.
+**All 4 tasks built.** The RLS scripts for tasks 1, 3 and 4 were run by the owner and reported done (2026-12-11). The browser check of a successful Merge (with the skipped rows on the merged list) passed in [M3 task 1](M3-leads-statuses-calls.md) (2026-12-11). **4 tasks, one agent/session each.** Run them in order: 1 → 2 → 3 → 4. Tasks 1 and 2 don't depend on each other, so they can also run in parallel. Each session ticks its own items here and in PRD §17.
 
 - [x] **Task 1:** Lists page (schema, list table/cards, create, rename, delete, read-only list page)
 - [x] **Task 2:** CSV parser, column mapping, website classifier, phone and hours parsing (pure `lib/`, unit tests)
@@ -13,7 +13,7 @@
 _(each task adds its own here)_
 
 **Task 1**
-- **RLS script not run yet.** It is [supabase/tests/m2_task1_lists_leads_rls.sql](../supabase/tests/m2_task1_lists_leads_rls.sql) (creates 3 fake users and never commits: it ends with an error that reports one PASS/FAIL line per check). As in M1, the owner runs it in the SQL editor. **Waiting for the owner's result before this counts as verified.**
+- **RLS script run by the owner, reported done (2026-12-11).** It is [supabase/tests/m2_task1_lists_leads_rls.sql](../supabase/tests/m2_task1_lists_leads_rls.sql) (creates 3 fake users and never commits: it ends with an error that reports one PASS/FAIL line per check). As in M1, the owner runs it in the SQL editor.
 - **Sidebar fix outside `features/lists`:** the new dynamic route `/lists/[listId]` broke the build (`usePathname()` in `NavMain` outside `<Suspense>`), so [app-sidebar.tsx](../components/app-shell/app-sidebar.tsx) now wraps it in `<Suspense>` with a plain `Skeleton` fallback. Noted in Tech.md.
 - `lists.owner_id` has `default auth.uid()` (not in the plan), so a manual insert can omit it. The RLS policy still requires `owner_id = auth.uid()`.
 - Extra partial index `leads_locked_idx (list_id) where pending_transfer_id is not null` backs the lists delete policy. Also a `google_rating` 0–5 check.
@@ -56,7 +56,7 @@ _(each task adds its own here)_
   - the raw and the Excel-resaved files map to identical drafts
 
 **Task 3**
-- **RLS script not run yet.** It is [supabase/tests/m2_task3_imports_rls.sql](../supabase/tests/m2_task3_imports_rls.sql) (2 fake users, rolled back, one PASS/FAIL line per check). It covers: no direct insert into `imports`; `find_duplicates` match info across users; the 2,000-key cap; `import_leads` into a new list, into the caller's own existing list, and its failures (someone else's list, a locked list, bad counts, bad reasons, blank names); leads owned by the caller with status `new`; file order; `anon` denied. **Waiting for the owner's result.**
+- **RLS script run by the owner, reported done (2026-12-11).** It is [supabase/tests/m2_task3_imports_rls.sql](../supabase/tests/m2_task3_imports_rls.sql) (2 fake users, rolled back, one PASS/FAIL line per check). It covers: no direct insert into `imports`; `find_duplicates` match info across users; the 2,000-key cap; `import_leads` into a new list, into the caller's own existing list, and its failures (someone else's list, a locked list, bad counts, bad reasons, blank names); leads owned by the caller with status `new`; file order; `anon` denied.
 - **Two migrations**, not one: `20261211181728_imports.sql`, then `20261211182607_import_leads_keep_file_order.sql`. The browser check showed imported leads in random order: one transaction gives every row the same `now()`, so the list page's `created_at, id` order fell back to UUIDs. `import_leads` now sets `created_at = now() + n µs` per row.
 - **`importLeads` input differs from the plan's `{ target, fileName, rows, skipped, total }`.** The browser sends **every** row as `{ rowNumber, data (raw template columns), include, override }`. The server builds both the leads and the skipped rows itself (`resolveImport`), and `total` is the row count, so the client can't fake skip reasons or counts. `override` marks a row ticked back in from Skipped ("import anyway"). A ticked row without it that the server now finds as a duplicate is skipped.
 - **Shared pure module `lib/csv/import-plan.ts`** (+ 11 tests) holds the plan logic used by both the browser and the server: auto skips, lookup keys, team matches (a team match wins over an in-file duplicate), ticks → drafts + skipped rows, counts and reason labels.
@@ -79,7 +79,7 @@ _(each task adds its own here)_
   - Advisors: lint 0029 for `merge_lists` (intended), plus the earlier notices.
   - There's no row in `supabase_migrations.schema_migrations` unless the owner inserts it (`20261211190000`, `merge_lists`).
   - Running the RLS script in the same editor tab as the migration re-ran `create function` (`42723 already exists`). Run the script on its own.
-- **RLS script not run yet:** [supabase/tests/m2_task4_merge_export_rls.sql](../supabase/tests/m2_task4_merge_export_rls.sql) (3 fake users incl. an admin, rolled back, one PASS/FAIL line per check). It covers:
+- **RLS script run by the owner, reported done (2026-12-11):** [supabase/tests/m2_task4_merge_export_rls.sql](../supabase/tests/m2_task4_merge_export_rls.sql) (3 fake users incl. an admin, rolled back, one PASS/FAIL line per check). It covers:
   - `merge_lists` failures: another user's list, a missing list, 1 list, the same list twice, no lists, a locked lead, a blank or 101-character name. Also that failed merges change nothing.
   - the happy path: a `merge` list with a trimmed name and no sent_by/note; leads moved with their statuses; imports and skipped rows moved; source lists deleted; other lists untouched.
   - the export's reads: foreign ids give no lists and no leads, even for the admin, who can read another user's `demo_awaiting` lead.
@@ -114,7 +114,7 @@ _(each task adds its own here)_
     - the content, the headers, and 404 for foreign or invalid ids
     - several lists: one file with the `list` column and the generic file name
   - **Re-import:** re-importing the export flagged all 3 rows as duplicates ("in template-filled of you"). Ticking them back in and exporting the new list showed owner_name, email, ratings and booking unchanged.
-  - **Selection and merge:** the selection bar, select all, Merge disabled with 1 list, the merge dialog and its validation. Submitting gives the "Couldn't merge the lists" toast, because the RPC doesn't exist yet. **A successful merge, the highlight and skipped rows on a merged list are unverified until the migration is applied.**
+  - **Selection and merge:** the selection bar, select all, Merge disabled with 1 list, the merge dialog and its validation. Submitting gives the "Couldn't merge the lists" toast, because the RPC doesn't exist yet. A successful merge, the highlight and skipped rows on a merged list were checked later, in M3 task 1.
   - **Themes and widths:** dark and light on desktop; 390 px (iframe) for the Lists cards with the bar, the merge dialog, the list page header and import step 1.
   - **Fixed during the check:** the template link was stretched by `Field` (now wrapped), and the bar wrapped at 390 px.
   - **Not done:** opening an export in Excel. Diacritics and columns were checked in the bytes (BOM + UTF-8), not in Excel.

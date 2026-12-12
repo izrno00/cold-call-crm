@@ -33,6 +33,15 @@ function classifyLink(url: string): LinkClass {
 }
 
 /**
+ * Whether a cleaned link points to Facebook or Instagram, for saving a demo
+ * contact to the lead only when it really is a profile link (PRD §4.1).
+ */
+export function socialNetworkOf(url: string): "facebook" | "instagram" | null {
+  const cls = classifyLink(url)
+  return cls === "facebook" || cls === "instagram" ? cls : null
+}
+
+/**
  * Classifies a lead's `website` and `booking_appointment_link` values
  * (PRD §7.4):
  * - social (Facebook/Instagram) → kind `social`, link copied to FB/IG

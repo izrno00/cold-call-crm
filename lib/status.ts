@@ -39,3 +39,54 @@ export const WEBSITE_KIND_LABEL: Record<WebsiteKind, string> = {
   booking: "Booking",
   none: "No website",
 }
+
+export type DemoChannel = Enums<"demo_channel">
+export type LostReason = Enums<"lost_reason">
+
+export const DEMO_CHANNEL_LABEL: Record<DemoChannel, string> = {
+  email: "Email",
+  whatsapp: "WhatsApp",
+  facebook: "Facebook",
+  instagram: "Instagram",
+}
+
+export const LOST_REASON_LABEL: Record<LostReason, string> = {
+  not_interested: "Not interested",
+  has_someone: "Already has someone",
+  too_expensive: "Too expensive",
+  business_closed: "Business closed",
+  wrong_number: "Wrong number",
+  demo_not_bought: "Demo not bought",
+}
+
+export const DEMO_CHANNELS: readonly DemoChannel[] = Constants.public.Enums.demo_channel
+
+/** The six reasons of the Lost pop-up, in the order shown (PRD §4.1). */
+export const LOST_REASONS: readonly LostReason[] = Constants.public.Enums.lost_reason
+
+/**
+ * What a caller can pick in the status dropdown, in order (PRD §4.1). The
+ * admin also gets Demo sent there; Sold has its own flow (M5).
+ */
+export const CALLER_STATUSES: readonly LeadStatus[] = [
+  "new",
+  "no_answer",
+  "call_later",
+  "demo_awaiting",
+  "pending_payment",
+  "lost",
+]
+
+/** These open a pop-up for their details; New and No answer save at once. */
+export const POPUP_STATUSES = [
+  "call_later",
+  "demo_awaiting",
+  "demo_sent",
+  "pending_payment",
+  "lost",
+] as const
+export type PopupStatus = (typeof POPUP_STATUSES)[number]
+
+export function isPopupStatus(status: LeadStatus): status is PopupStatus {
+  return (POPUP_STATUSES as readonly LeadStatus[]).includes(status)
+}

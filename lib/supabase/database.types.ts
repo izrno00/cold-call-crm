@@ -165,6 +165,7 @@ export type Database = {
           phone: string | null
           phone_normalized: string | null
           place_id: string | null
+          search_key: string
           status: Database["public"]["Enums"]["lead_status"]
           status_changed_at: string | null
           type: string | null
@@ -208,6 +209,7 @@ export type Database = {
           phone?: string | null
           phone_normalized?: string | null
           place_id?: string | null
+          search_key?: never
           status?: Database["public"]["Enums"]["lead_status"]
           status_changed_at?: string | null
           type?: string | null
@@ -250,6 +252,7 @@ export type Database = {
           phone?: string | null
           phone_normalized?: string | null
           place_id?: string | null
+          search_key?: never
           status?: Database["public"]["Enums"]["lead_status"]
           status_changed_at?: string | null
           type?: string | null
@@ -384,6 +387,61 @@ export type Database = {
         }
         Relationships: []
       }
+      status_changes: {
+        Row: {
+          actor_id: string
+          company: string
+          created_at: string
+          from_status: Database["public"]["Enums"]["lead_status"]
+          id: number
+          is_dial: boolean
+          lead_id: string | null
+          lost_reason: Database["public"]["Enums"]["lost_reason"] | null
+          previous: NonNullable<Json>
+          to_status: Database["public"]["Enums"]["lead_status"]
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          company: string
+          created_at?: string
+          from_status: Database["public"]["Enums"]["lead_status"]
+          id?: never
+          is_dial: boolean
+          lead_id?: string | null
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          previous: NonNullable<Json>
+          to_status: Database["public"]["Enums"]["lead_status"]
+        }
+        Update: {
+          actor_id?: string
+          company?: string
+          created_at?: string
+          from_status?: Database["public"]["Enums"]["lead_status"]
+          id?: never
+          is_dial?: boolean
+          lead_id?: string | null
+          lost_reason?: Database["public"]["Enums"]["lost_reason"] | null
+          previous?: NonNullable<Json>
+          to_status?: Database["public"]["Enums"]["lead_status"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "status_changes_actor_id_fkey"
+            columns: ["actor_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "status_changes_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       list_summaries: {
@@ -420,6 +478,10 @@ export type Database = {
       }
     }
     Functions: {
+      delete_leads: {
+        Args: { p_ids: string[] }
+        Returns: string[]
+      }
       find_duplicates: {
         Args: { p_phones: string[]; p_place_ids: string[] }
         Returns: {
@@ -444,6 +506,15 @@ export type Database = {
         Args: { p_list_ids: string[]; p_name: string }
         Returns: string
       }
+      set_lead_status: {
+        Args: {
+          p_details?: Json
+          p_lead_id: string
+          p_status: Database["public"]["Enums"]["lead_status"]
+        }
+        Returns: Json
+      }
+      undo_status_change: { Args: { p_change_id: number }; Returns: Json }
     }
     Enums: {
       audit_rating: "good" | "average" | "bad"

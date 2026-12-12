@@ -2,9 +2,9 @@
 
 ## Status
 
-In progress (started 2026-12-11).
+**Done** (2026-12-11 to 2026-12-12).
 
-- [ ] 0. Supabase dashboard setup (owner, with the checklist and templates from step 1)
+- [x] 0. Supabase dashboard setup (owner, with the checklist and templates from step 1; confirmed by the owner 2026-12-12)
 - [x] 1. Email templates + dashboard checklist written
 - [x] 2. shadcn components and deps (`sonner`, `vitest`)
 - [x] 3. Migration `20261211162418_invites` applied; types regenerated; advisors clean. RLS checked read-only (policies/grants); write-path SQL checks were declined, see Verification
@@ -15,12 +15,12 @@ In progress (started 2026-12-11).
 - [x] 8. Settings page (profile, email, password, preferences, log out)
 - [x] 9. Unit tests for `lib/` logic (safe-next-path, username, timezones, relative-time, auth-errors)
 - [x] 10. Docs updated (PRD, DB.md, Tech.md; `.env.example` unchanged, `APP_URL` was already there)
-- [ ] Verification, partly done:
+- [x] Verification:
   - [x] lint / tsc / build / vitest pass
   - [x] Browser, signed in as the owner: Settings (username check + format error, timezone search and save, language, morning email, theme via label, wrong current password rejected), Invites (empty state, "already has an account" error), `?toast=` flash; dark + light; 390 px (in a same-origin iframe, because the window is maximized)
   - [x] Signed-out routes via HTTP: `/login` and `/forgot-password` render; `/onboarding`, `/reset-password`, `/admin/*` redirect to login; bad, missing and unsupported email links → `/login?error=link_invalid`
   - [x] RLS read-only: policies, grants (no `anon`), triggers, function execute rights
-  - [ ] **Owner:** dashboard setup (step 0), then the email flows end to end: invite → onboarding → Accepted; resend; revoke (old link fails); forgot/reset password; email change; a caller can't open `/admin/invites`
+  - [x] **Owner** (confirmed 2026-12-12): dashboard setup (step 0), then the email flows end to end: invite → onboarding → Accepted; resend; revoke (old link fails); forgot/reset password; email change; a caller can't open `/admin/invites`
   - [x] Rolled-back SQL checks of the write paths, run by the owner in the SQL editor (2026-12-11), all 13 as expected: admin can select/insert/update invites (`invited_by` defaults to the admin); duplicate pending email blocked (case-insensitive); a caller sees 0 invites, updates/deletes 0 rows, can't insert, can't change their own role; bad timezone rejected, valid one saved; setting a username marks the invite accepted; `anon` denied
 
 ### Deviations from the plan

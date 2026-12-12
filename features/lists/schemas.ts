@@ -12,9 +12,6 @@ export const listNameSchema = z.object({
 })
 export type ListNameInput = z.infer<typeof listNameSchema>
 
-/** Leads shown per page on the read-only list page. */
-export const LEADS_PAGE_SIZE = 50
-
 /** Statuses that make deleting a list worth a warning (decision 7). */
 export const ACTIVE_DELETE_STATUSES = [
   "demo_awaiting",

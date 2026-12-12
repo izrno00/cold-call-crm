@@ -1,7 +1,7 @@
 # CallScan: Database Schema (Supabase Postgres)
 
-Last updated: 2026-12-11
-Status: **partly applied.** M0 created all enums, `profiles`, `set_updated_at()`, `is_admin()` and the signup trigger. M1 added `invites`, the onboarding trigger and the timezone guard. M2 task 1 added `lists`, `leads`, the `list_summaries` view and the `leads_classify_guard` trigger. M2 task 3 added `imports`, `find_duplicates` and `import_leads`. M2 task 4 added `merge_lists`. Other tables arrive with their milestones. Each migration that implements part of this design must update the relevant section and append to the [Migration log](#9-migration-log).
+Last updated: 2026-12-12
+Status: **partly applied.** M0 created all enums, `profiles`, `set_updated_at()`, `is_admin()` and the signup trigger. M1 added `invites`, the onboarding trigger and the timezone guard. M2 task 1 added `lists`, `leads`, the `list_summaries` view and the `leads_classify_guard` trigger. M2 task 3 added `imports`, `find_duplicates` and `import_leads`. M2 task 4 added `merge_lists`. M3 task 1 added `leads.search_key`. M3 task 2 added `delete_leads`. M3 task 3 added `status_changes`, `set_lead_status` and `undo_status_change`. Other tables arrive with their milestones. Each migration that implements part of this design must update the relevant section and append to the [Migration log](#9-migration-log).
 
 Read with [PRD.md](PRD.md) (the business rules referenced as §x) and [Tech.md](Tech.md) (the migration workflow).
 
@@ -117,7 +117,7 @@ Checks: the file name length, counts ≥ 0 that add up to at most `total_rows`, 
 Column privileges: `authenticated` has `select` and `delete` only; no direct insert or update.
 
 ### 2.5 `leads`
-**Applied** (M2 task 1, migration 4), with all columns from the start so M3 needs no ALTER.
+**Applied** (M2 task 1, migration 4), with the status, counter and follow-up columns from the start. M3 task 1 (migration 8) added `search_key`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -152,13 +152,14 @@ Column privileges: `authenticated` has `select` and `delete` only; no direct ins
 | `demo_sent_at` | timestamptz | |
 | `agreed_price` | numeric(12,2) | Required for `pending_payment` |
 | `lost_reason` | lost_reason | Optional, only when `lost` |
-| `follow_up_at` | timestamptz | `demo_sent_at + 2 days`. Cleared by the next caller pick. |
+| `follow_up_at` | timestamptz | The start of the follow-up's due day in the owner's timezone; null when there is none. Set by `set_lead_status`, read as described in "Reminders" below. |
 | **Counters** (maintained by RPCs) | | |
 | `call_count` | int | default 0 |
 | `last_call_at` | timestamptz | |
 | `last_call_status` | lead_status | |
 | **Other** | | |
-| `notes` | text | A single free-text note |
+| `notes` | text | A single free-text note, at most 5,000 characters (check `leads_notes_length`, M3 task 2) |
+| `search_key` | text not null, generated stored | What the lead search matches with `ilike`: `company` and `owner_name` in lower case with accents folded (`ć` → `c`), plus the digits of `phone` and `phone_normalized`. Read-only. `lib/search.ts` folds the typed text with the same letter map, and a test compares the two. No trigram index: queries are already limited to one owner's leads. |
 | `pending_transfer_id` | uuid, null | The lead is locked while this is set. **No FK yet**: M6 adds `leads.pending_transfer_id → transfers`. |
 | `created_at`, `updated_at` | timestamptz | |
 
@@ -183,26 +184,38 @@ Also: `company` must not be blank, and `google_rating` must be between 0 and 5. 
 
 Column privileges: `authenticated` may insert or update only the editable fields: `company`, `phone`, `phone_normalized`, `website_*`, `booking_url`, `type`, `city`, `country`, `google_url`, `owner_name`, `email`, `facebook_url`, `instagram_url`, `notes`, and `list_id`/`owner_id` on insert. **Status, counters, follow-up and transfer columns change only through the RPCs.**
 
+**Reminders: how to read `callback_at` and `follow_up_at`** (M3 task 5). The lead row uses `lib/leads/reminder.ts`. M4 (dashboard), M5 (Follow-ups page) and M7 (morning email, notifications) must use the same rules in SQL, with `tz` = the **lead owner's** `profiles.timezone`:
+
+| State | Condition |
+| --- | --- |
+| Overdue callback | `status = 'call_later' and callback_at < now()` |
+| Open follow-up | `follow_up_at is not null` (status is `demo_sent`, or `no_answer` after a demo) |
+| Follow-up due or overdue | `follow_up_at <= now()` |
+| Follow-up overdue | `now() >= ((follow_up_at at time zone tz)::date + 3)::timestamp at time zone tz`: 3 **calendar** days after the due day starts, not 72 hours, because of daylight saving |
+
+Don't filter follow-ups by `status = 'demo_sent'`: that would miss the ones kept open by a No answer.
+
 ### 2.6 `status_changes`: the dial log
-Every status change, made by a caller or the admin. Dials = rows where `is_dial`. **Rows survive lead or list deletion and transfers.**
+**Applied** (M3 task 3, migration 10). Every status change, made by a caller or the admin. Dials = rows where `is_dial`. **Rows survive lead or list deletion and transfers.** Written only by `set_lead_status`; `undo_status_change` deletes a row.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | bigint identity PK | |
-| `lead_id` | uuid FK → leads, on delete set null | |
-| `company` | text | Snapshot for Recent activity after deletion |
-| `actor_id` | uuid FK → profiles | The user who picked the status (gets the dial) |
-| `from_status` | lead_status | |
-| `to_status` | lead_status | |
-| `is_dial` | boolean | true for caller picks, false for `demo_sent` / `sold` |
-| `lost_reason` | lost_reason | Copied for stats |
-| `previous` | jsonb | Snapshot of the lead's status fields before the change (for undo) |
+| `lead_id` | uuid FK → leads, null, on delete set null | Null once the lead is deleted |
+| `company` | text not null | Snapshot for Recent activity after deletion |
+| `actor_id` | uuid FK → profiles, on delete cascade | The user who picked the status (gets the dial) |
+| `from_status`, `to_status` | lead_status not null | |
+| `is_dial` | boolean not null | true for the owner's picks of caller statuses, false for `demo_sent` / `sold` and for anything the admin does on someone else's lead |
+| `lost_reason` | lost_reason, null | Copied for stats |
+| `previous` | jsonb not null | The lead's `status`, `status_changed_at`, `callback_at`, `demo_channel`, `demo_contact`, `demo_link`, `demo_note`, `demo_sent_at`, `agreed_price`, `lost_reason`, `follow_up_at`, `call_count`, `last_call_at` and `last_call_status` before the change, for undo. Notes and contact details aren't in it: they stay after an Undo. |
 | `created_at` | timestamptz | |
 
 Indexes:
 - `(actor_id, created_at desc) where is_dial`
 - `(lead_id, created_at desc)`
 - `(created_at) where is_dial` (team stats)
+
+Privileges: `authenticated` has `select` only (policy: `actor_id = auth.uid()` or admin); no insert, update or delete grant, and nothing at all for `anon`.
 
 A **positive answer** is `is_dial and to_status in ('demo_awaiting','pending_payment')`.
 
@@ -343,7 +356,7 @@ Added to the `supabase_realtime` publication (progress updates).
 | `lists` | owner | owner, and only a manual list (`source = 'manual'`, no `sent_by`/`transfer_id`) | owner (`name` only) | owner, not while any of its leads is locked by a pending transfer |
 | `imports` | owner | through `import_leads` only (no insert grant) | — | owner |
 | `leads` | owner; **admin** where `status in ('demo_awaiting','demo_sent','pending_payment','sold')` or `follow_up_at is not null` | owner, into own list | owner, editable columns only, `pending_transfer_id is null` | owner, `pending_transfer_id is null` |
-| `status_changes` | `actor_id = auth.uid()`; admin all | through RPCs only | — | through `undo_status_change` only |
+| `status_changes` | `actor_id = auth.uid()`; admin all (one policy, `select` grant only) | through `set_lead_status` only | — | through `undo_status_change` only |
 | `sales` | **admin only** | through `mark_sold` | admin | admin (through `set_lead_status` when un-selling) |
 | `commissions` | `user_id = auth.uid()`; admin | through `mark_sold` | admin | admin (no payments) |
 | `commission_payments` | `user_id = auth.uid()`; admin | through `record_commission_payment` | admin | admin |
@@ -376,12 +389,13 @@ All are `security definer`, `set search_path = ''`, with `execute` revoked from 
 | Function | Who | Purpose |
 | --- | --- | --- |
 | `is_admin() → boolean` | any | Role check used by policies. **Exception to the definer rule above:** `security invoker` (see §4). |
-| `set_lead_status(p_lead_id uuid, p_status lead_status, p_details jsonb) → bigint` | owner / admin | **The only way to change a status.** It checks ownership, the role rules from PRD §4.1 (callers can't set or leave `sold`, can't set `demo_sent`) and the lock state. It merges the `p_details` fields (callback_at, demo_channel, demo_contact, demo_link, demo_note, agreed_price, lost_reason), saves a `previous` snapshot and inserts a `status_changes` row (`is_dial` = the actor is the owner and the status isn't admin-only). For dials it updates `call_count`, `last_call_*` and clears `follow_up_at`. For `demo_sent` it sets `demo_sent_at = now()`, sets `follow_up_at = now() + 2 days` and notifies the owner. When moving away from `sold` (admin) it deletes the sale and commission, and fails if payments exist. Returns the change id for Undo. |
-| `undo_status_change(p_change_id bigint) → void` | the actor | Allowed only if it's the actor's own **latest** change on that lead and `created_at > now() - interval '15 seconds'`. Restores `previous`, recomputes the counters, deletes the row. |
+| `set_lead_status(p_lead_id uuid, p_status lead_status, p_details jsonb default '{}') → jsonb` | owner / admin | **Applied (M3 task 3).** **The only way to change a status.** `security definer`; returns `{ change_id, lead }`, where `lead` holds the new status, call and follow-up fields, `notes` and the three contact fields, so the client needn't refetch. The lead row is locked `for update`, so one change runs at a time per lead. **Who:** the owner, or the admin setting `demo_sent` on anyone's lead (the UI for callers' leads is M5). A lead that isn't yours reads as missing (`P0002`). **Refused:** `sold` always (`42501`, "use mark_sold"); `demo_sent` by a caller (`42501`); any other status by the admin on someone else's lead (`42501`); any change to a Sold lead or one in a pending transfer (`55000`). **Required details per status** (`22023` when missing or invalid; the messages are plain English because the app shows them): `call_later` needs a future `callback_at`; `demo_awaiting` needs channel and contact; `pending_payment` needs those and `agreed_price` > 0 (at most 9,999,999,999.99, rounded to 2 decimals); `demo_sent` needs an http(s) `demo_link` (no spaces) and may carry `demo_note` (replaced each time, so blank clears it); `lost_reason` is optional and replaced each time (blank = Skip). Demo channel, contact, link and price are **kept from before** when not sent, and a status doesn't clear them; `callback_at` is cleared when leaving `call_later`, `lost_reason` when leaving `lost`. `p_details` may also carry `notes` (replaces the note; trimmed, blank clears it, at most 5,000 characters) and `email` / `facebook_url` / `instagram_url`, written only when the lead's field is empty. **Dial:** `is_dial` = the actor owns the lead and the status isn't `demo_sent` / `sold`; a dial adds 1 to `call_count` and sets `last_call_at` / `last_call_status`. Picking the current status again is another dial. **Follow-up** (the start of a day in the **lead owner's** timezone, not the actor's): `demo_sent` sets it to today + 2 days and `demo_sent_at = now()`; `no_answer` on a lead that has one sets it to tomorrow, or keeps it if that is later; every other status clears it. Saves the previous fields in `previous` and inserts the log row. `execute` for `authenticated` only. |
+| `undo_status_change(p_change_id bigint) → jsonb` | the actor | **Applied (M3 task 3).** `security definer`. Allowed only for the actor's own change that is the **latest on its lead** (by any user), at most **15 seconds** old (the toast shows 10), on a lead that isn't in a pending transfer. Restores `previous` (so the counter and `last_call_*` go back too), deletes the log row, and returns the lead's fields in the same shape as `set_lead_status`'s `lead`. Notes and contact details saved with the pick stay. Refusals are errors whose **message** is the code: `undo_not_found` (`P0002`: not yours, doesn't exist, or already undone), `undo_lead_gone`, `undo_too_late`, `undo_superseded` and `undo_locked` (all `55000`). `execute` for `authenticated` only. |
 | `mark_sold(p_lead_id uuid, p_sale_amount numeric, p_commission numeric, p_sold_at timestamptz, p_note text) → uuid` | admin | Sets the status to `sold` (a non-dial status change), inserts the `sales` row and, if the owner isn't the admin, a `commissions` row (`p_commission` required in that case), and notifies the owner. |
 | `record_commission_payment(p_commission_id uuid, p_amount numeric, p_paid_at date, p_note text) → uuid` | admin | Inserts the payment and notifies the caller |
 | `find_duplicates(p_place_ids text[], p_phones text[]) → table(key text, kind text, list_name text, owner_username text)` | any active user | **Applied (M2 task 3).** A team-wide duplicate check that returns only the match info, never lead data: one row per matched key (`kind` = `place_id` or `phone`), preferring the caller's own lead, then the newest. At most 2,000 keys of each kind (`22023`). |
 | `import_leads(p_target jsonb, p_file_name text, p_rows jsonb, p_skipped jsonb, p_total int) → jsonb` | any active user | **Applied (M2 task 3).** `p_target` is `{"mode":"new","name":…}` (creates a `source = import` list) or `{"mode":"existing","list_id":…}` (the caller's own list, locked `for update`; `42501` if not theirs, `55000` if it has a lead in a pending transfer). Inserts only the template fields from `p_rows` (`jsonb_to_recordset`; status, counters and owner can't be passed), with `owner_id = auth.uid()`, status `new` and `created_at = now() + n µs` so leads keep the file's row order. Inserts the `imports` row with counts from the `p_skipped` reasons. Checks: `p_rows + p_skipped = p_total ≤ 2000`, known skip reasons, a non-blank file name and list name (`22023`). One transaction. Returns `{ list_id, import_id }`. The Server Action re-maps and re-checks every row before calling it. |
+| `delete_leads(p_ids uuid[]) → uuid[]` | owner | **Applied (M3 task 2).** **`security invoker`**, so the existing delete policy decides: only the caller's own leads without a pending transfer go, and the admin can't delete a caller's lead. Takes 1–2,000 ids (else `22023`; an RPC because that many ids don't fit in a URL, and for one transaction). Ids that don't exist, belong to someone else or are locked are skipped without an error. Returns the ids that were really deleted, so the app can drop exactly those rows. `execute` for `authenticated` only. |
 | `merge_lists(p_list_ids uuid[], p_name text) → uuid` | owner (any active user, own lists) | **Applied (M2 task 4).** Takes 2–100 distinct list ids (nulls and repeats dropped, else `22023`) and a 1–100-character name (trimmed, `22023`). Locks the lists `for update` in id order; `42501` unless every id is the caller's list, `55000` if any has a lead in a pending transfer. Creates the new list (`source = merge`, no `sent_by`/`note`/`transfer_id`), moves the leads (`list_id`; statuses, counters and `created_at` are kept), moves `imports.list_id`, deletes the source lists. One transaction. Returns the new list id. |
 | `send_leads(p_to_user uuid, p_lead_ids uuid[], p_note text, p_source_list_id uuid) → uuid` | owner | Creates the transfer and items, locks the leads, notifies the recipient |
 | `respond_transfer(p_transfer_id uuid, p_accept boolean) → uuid` | recipient | **Accept:** creates the recipient's list (`source = transfer`, `sent_by`, `note`), moves the leads (`list_id`, `owner_id`), unlocks them, copies the sender's `done` audits for those domains to the recipient, deletes the source list if it's now empty, and notifies the sender. **Decline:** unlocks the leads and notifies the sender. |
@@ -429,3 +443,6 @@ Append one row per applied migration (newest last).
 | 5 | `20261211181728_imports.sql` | 2026-12-11 | M2 task 3: `imports` (§2.4) with RLS (owner select/delete; no insert/update grants; nothing for `anon`), checks and indexes; `find_duplicates` and `import_leads` (§6), both `security definer`, `search_path = ''`, `execute` for `authenticated` only. Advisors: lint 0029 (signed-in users can execute a security-definer function) for both RPCs, which is intended (they are the import API and check `auth.uid()` themselves), plus the earlier "unused index", `multiple_permissive_policies` and Auth-setting notices. RLS script: `supabase/tests/m2_task3_imports_rls.sql` |
 | 6 | `20261211182607_import_leads_keep_file_order.sql` | 2026-12-11 | M2 task 3 follow-up: `import_leads` sets `created_at = now() + n µs` per row, so imported leads keep the file's order (they all shared one timestamp before). Same signature and grants. Advisors unchanged |
 | 7 | `20261211190000_merge_lists.sql` | 2026-12-11 | M2 task 4: `merge_lists` (§6), `security definer`, `search_path = ''`, `execute` for `authenticated` only. Applied by the owner in the SQL editor (the MCP apply was declined), so it has no row in `supabase_migrations.schema_migrations` unless one is inserted by hand. Advisors: lint 0029 for `merge_lists` (intended, like the other RPCs) plus the earlier notices. RLS script: `supabase/tests/m2_task4_merge_export_rls.sql` |
+| 8 | `20261211200000_leads_search_key.sql` | 2026-12-11 | M3 task 1: generated column `leads.search_key` (§2.5). No new policies or write grants; the existing `leads` policies apply. Applied by the owner in the SQL editor, who also inserted its history row. Advisors: nothing new. RLS script: `supabase/tests/m3_task1_leads_search_rls.sql` (all PASS) |
+| 9 | `20261212100000_delete_leads.sql` | 2026-12-11 | M3 task 2: `delete_leads` (§6, `security invoker`, returns the deleted ids) and check `leads_notes_length` (§2.5). The history row was recorded by the owner as version `20261212100000`, so the file was renamed from the `20261211210000` it was first written as. Applied by the owner in the SQL editor. Advisors: nothing new (an invoker function isn't flagged by lint 0029). RLS script: `supabase/tests/m3_task2_delete_leads_rls.sql` |
+| 10 | `20261212120000_status_changes.sql` | 2026-12-12 | M3 task 3: table `status_changes` (§2.6; RLS on, actor or admin can read, `authenticated` has SELECT only) and the RPCs `set_lead_status` and `undo_status_change` (§6), both `security definer`, `search_path = ''`, `execute` for `authenticated` only. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). The owner inserted the history row (version `20261212120000`) afterwards; confirmed through MCP. Advisors: lint 0029 for the two RPCs (intended, like the other RPCs) plus "unused index" notices on the new table's indexes. RLS script: `supabase/tests/m3_task3_status_changes_rls.sql` (about 100 checks; all PASS on a local PGlite copy. The owner's run on the real database passed every line except one check that was wrong, not the app: "Admin sees the log of every user" counted all actors, and the real database has the owner's own rows too. Fixed to count only the script's three users; re-run to confirm) |

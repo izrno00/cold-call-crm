@@ -10,12 +10,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ImportButton } from "@/features/import/components/import-button"
 import { ImportResultCard, ImportsSection } from "@/features/import/components/import-result"
 import { getImportSummary, listImports } from "@/features/import/queries"
+import { AddLeadButton } from "@/features/leads/components/add-lead-button"
+import { LeadsView } from "@/features/leads/components/leads-view"
+import { queryLeads } from "@/features/leads/queries"
 import { ListActionsMenu } from "@/features/lists/components/list-actions-menu"
-import { LeadsTable, pageCount } from "@/features/lists/components/leads-table"
 import { formatDate, leadCountLabel } from "@/features/lists/format"
-import { getList, listLeadsPage } from "@/features/lists/queries"
+import { getList } from "@/features/lists/queries"
 import { exportHref } from "@/features/lists/schemas"
 import { getCurrentUser } from "@/lib/auth"
+import { goToPage, leadViewSearch, pageCount, parseLeadView } from "@/lib/leads/view"
+import { serverNow } from "@/lib/server-now"
 
 export const metadata: Metadata = { title: "List" }
 
@@ -45,24 +49,23 @@ async function ListContent({
   searchParams,
 }: PageProps<"/lists/[listId]">) {
   const { listId } = await params
-  const { page: pageParam, import: importParam } = await searchParams
-  const requested = Number(first(pageParam))
-  const page = Number.isInteger(requested) && requested >= 1 ? requested : 1
-  const importId = first(importParam)
+  const query = await searchParams
+  const view = parseLeadView(query)
+  const importId = first(query.import)
 
   const user = await getCurrentUser()
   const list = await getList(listId)
   if (!list) notFound()
 
   const [{ rows, total }, imports, justImported] = await Promise.all([
-    listLeadsPage(listId, page),
+    queryLeads({ ownerId: user.id, listId, view }),
     listImports(listId),
     importId ? getImportSummary(importId) : Promise.resolve(null),
   ])
   // A page past the end (e.g. after deleting leads) goes to the last page.
-  if (rows.length === 0 && page > 1) {
-    const last = pageCount(total)
-    redirect(last === 1 ? `/lists/${listId}` : `/lists/${listId}?page=${last}`)
+  if (rows.length === 0 && view.page > 1) {
+    const last = goToPage(view, pageCount(total, view.shift), 0)
+    redirect(`/lists/${list.id}${leadViewSearch(last)}`)
   }
 
   return (
@@ -72,6 +75,7 @@ async function ListContent({
         description={`${leadCountLabel(list.leadCount)} · Added ${formatDate(list.createdAt)}`}
       >
         <div className="flex items-center gap-2">
+          <AddLeadButton listId={list.id} basePath={`/lists/${list.id}`} />
           <ImportButton listId={list.id} variant="outline" label="Import" />
           {/* A plain link: the route handler answers with a file download. */}
           <Button
@@ -96,12 +100,26 @@ async function ListContent({
           username={user.username}
         />
       )}
-      <LeadsTable
+      <LeadsView
         listId={list.id}
+        basePath={`/lists/${list.id}`}
+        view={view}
         rows={rows}
-        page={page}
         total={total}
-        emptyAction={<ImportButton listId={list.id} />}
+        listTotal={list.leadCount}
+        timezone={user.timezone}
+        serverNow={await serverNow()}
+        isAdmin={user.role === "admin"}
+        emptyAction={
+          <div className="flex flex-wrap justify-center gap-2">
+            <ImportButton listId={list.id} />
+            <AddLeadButton
+              listId={list.id}
+              basePath={`/lists/${list.id}`}
+              variant="outline"
+            />
+          </div>
+        }
       />
       <ImportsSection imports={imports} username={user.username} />
     </>

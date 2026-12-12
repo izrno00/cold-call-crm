@@ -8,8 +8,6 @@ import {
 import type { Tables } from "@/lib/supabase/database.types"
 import { createClient } from "@/lib/supabase/server"
 
-import { LEADS_PAGE_SIZE } from "./schemas"
-
 export type ListSummary = {
   id: string
   name: string
@@ -63,40 +61,6 @@ export async function getList(id: string): Promise<ListSummary | null> {
     throw new Error(`getList: ${error.message}`)
   }
   return data ? toSummary(data as SummaryRow) : null
-}
-
-export type LeadRow = Pick<
-  Tables<"leads">,
-  | "id"
-  | "company"
-  | "phone"
-  | "website_kind"
-  | "website_url"
-  | "booking_url"
-  | "type"
-  | "city"
-  | "status"
->
-
-/** One page of a list's leads, oldest first (stable order), with the total. */
-export async function listLeadsPage(
-  listId: string,
-  page: number
-): Promise<{ rows: LeadRow[]; total: number }> {
-  const supabase = await createClient()
-  const from = (page - 1) * LEADS_PAGE_SIZE
-  const { data, error, count } = await supabase
-    .from("leads")
-    .select(
-      "id, company, phone, website_kind, website_url, booking_url, type, city, status",
-      { count: "exact" }
-    )
-    .eq("list_id", listId)
-    .order("created_at")
-    .order("id")
-    .range(from, from + LEADS_PAGE_SIZE - 1)
-  if (error) throw new Error(`listLeadsPage: ${error.message}`)
-  return { rows: data, total: count ?? 0 }
 }
 
 /** PostgREST returns at most 1,000 rows per request, so leads are paged. */

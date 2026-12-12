@@ -13,6 +13,8 @@ export type SessionUser = {
   /** Null until onboarding sets it. */
   username: string | null
   role: Enums<"user_role">
+  /** IANA name, e.g. `Europe/Zagreb`. Times are shown in it. */
+  timezone: string
 }
 
 /** A user who finished onboarding, so they always have a username. */
@@ -36,7 +38,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser> => {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("username, role, is_active")
+    .select("username, role, is_active, timezone")
     .eq("id", claims.sub)
     .maybeSingle()
 
@@ -50,6 +52,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser> => {
     email: typeof claims.email === "string" ? claims.email : "",
     username: profile.username,
     role: profile.role,
+    timezone: profile.timezone,
   }
 })
 
