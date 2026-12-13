@@ -16,6 +16,6 @@ export const LeadDisplayContext = createContext<LeadDisplay | null>(null)
 
 export function useLeadDisplay(): LeadDisplay {
   const display = use(LeadDisplayContext)
-  if (!display) throw new Error("useLeadDisplay needs a LeadsView above it")
+  if (!display) throw new Error("useLeadDisplay needs a LeadDisplayContext above it")
   return display
 }

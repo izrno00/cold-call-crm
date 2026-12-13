@@ -19,8 +19,6 @@ import {
 import { useNow } from "@/hooks/use-now"
 import { usePageHidden } from "@/hooks/use-page-hidden"
 import { useTransientState } from "@/hooks/use-transient-open"
-import type { ActionResult } from "@/lib/action-result"
-import { cleanNotes, type ContactField } from "@/lib/leads/form"
 import { countLeft, freshRows, mergeServerRows, patchRow, removeRows } from "@/lib/leads/rows"
 import {
   changeView,
@@ -34,7 +32,7 @@ import {
 import type { LeadStatus } from "@/lib/status"
 import { cn } from "@/lib/utils"
 
-import { getMatchingLeads, saveLeadNotes, updateLeadContact } from "../actions"
+import { getMatchingLeads } from "../actions"
 import type { LeadRow } from "../queries"
 import { DeleteLeadsDialog, type LeadToDelete } from "./delete-leads-dialog"
 import { LeadCard } from "./lead-card"
@@ -47,6 +45,7 @@ import { LeadsDataTable } from "./leads-data-table"
 import { LeadsPagination } from "./leads-pagination"
 import { LeadsToolbar } from "./leads-toolbar"
 import { StatusDialog } from "./status-dialog"
+import { useLeadEdits } from "./use-lead-edits"
 import { useStatusPicker } from "./use-status-picker"
 
 /** Selected lead ids with their status, for the filter they were picked in. */
@@ -204,29 +203,6 @@ export function LeadsView({
     })
   }
 
-  /** Saves a note. The row is patched at once, so a quick collapse and reopen shows it. */
-  async function saveNotes(
-    id: string,
-    notes: string,
-  ): Promise<ActionResult<{ notes: string | null }>> {
-    const previous = rowsRef.current.find((row) => row.id === id)?.notes ?? null
-    setState((s) => patchRow<LeadRow>(s, id, { notes: cleanNotes(notes) }))
-    try {
-      const result = await saveLeadNotes(id, notes)
-      setState((s) => patchRow<LeadRow>(s, id, { notes: result.ok ? result.data.notes : previous }))
-      return result
-    } catch (error) {
-      setState((s) => patchRow<LeadRow>(s, id, { notes: previous }))
-      throw error
-    }
-  }
-
-  async function saveContact(id: string, patch: Partial<Record<ContactField, string>>) {
-    const result = await updateLeadContact(id, patch)
-    if (result.ok) setState((s) => patchRow<LeadRow>(s, id, result.data))
-    return result
-  }
-
   /** Applies an action's result to a row; a changed status also updates the selection's copy. */
   function patchLead(id: string, patch: Partial<LeadRow>) {
     setState((s) => patchRow<LeadRow>(s, id, patch))
@@ -242,8 +218,10 @@ export function LeadsView({
   // lists), so reload the rows when the user comes back to this one.
   const hiddenRef = usePageHidden(() => router.refresh())
 
+  const getRow = (id: string) => rowsRef.current.find((row) => row.id === id)
+  const { saveNotes, saveContact } = useLeadEdits({ getRow, patchLead })
   const picker = useStatusPicker({
-    getRow: (id) => rowsRef.current.find((row) => row.id === id),
+    getRow,
     patchLead,
     isHidden: () => hiddenRef.current,
     refreshPage: () => router.refresh(),

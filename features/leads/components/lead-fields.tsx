@@ -24,6 +24,20 @@ export function PhoneLink({ phone }: { phone: string | null }) {
   )
 }
 
+/** The number as a dialer link on phones and as plain text from `md` up. */
+export function ResponsivePhone({ phone }: { phone: string | null }) {
+  return (
+    <>
+      <div className="md:hidden">
+        <PhoneLink phone={phone} />
+      </div>
+      <div className="hidden tabular-nums md:block">
+        <FieldText value={phone} />
+      </div>
+    </>
+  )
+}
+
 /** The Google Maps link, or a muted icon when the lead has none. */
 export function GoogleLink({
   lead,

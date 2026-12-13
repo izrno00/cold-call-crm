@@ -17,7 +17,7 @@ import type { LeadRow } from "../queries"
 import type { LeadStatusPatch } from "../schemas"
 
 /** How long the Undo toast stays (PRD §4.2). The database allows 15 seconds. */
-const UNDO_TOAST_MS = 10_000
+export const UNDO_TOAST_MS = 10_000
 
 const SAVE_ERROR = "Couldn't save the status. Try again."
 
@@ -46,6 +46,7 @@ export function useStatusPicker({
   patchLead,
   isHidden,
   refreshPage,
+  onSaved,
 }: {
   getRow: (id: string) => LeadRow | undefined
   patchLead: (id: string, patch: Partial<LeadRow>) => void
@@ -53,6 +54,8 @@ export function useStatusPicker({
   isHidden: () => boolean
   /** Reloads the rows on screen, when the changed one isn't among this page's. */
   refreshPage: () => void
+  /** After a pick was saved, or undone: something else on the page depends on it. */
+  onSaved?: (leadId: string, change: "pick" | "undo") => void
 }) {
   const [saving, setSaving] = useState<ReadonlySet<string>>(new Set())
   // The pop-up closes when the page is hidden (guides/preserving-ui-state.md).
@@ -77,6 +80,7 @@ export function useStatusPicker({
       if (getRow(leadId)) patchLead(leadId, result.data.lead)
       // The page on screen may show this lead too.
       if (!getRow(leadId) || isHidden()) refreshPage()
+      onSaved?.(leadId, "undo")
       toast.success("Undone")
     } catch {
       toast.error("Couldn't undo. Try again.")
@@ -96,6 +100,7 @@ export function useStatusPicker({
   function applyResult(lead: LeadRow, status: LeadStatus, changeId: number, fields: LeadStatusPatch) {
     patchLead(lead.id, fields)
     if (isHidden()) refreshPage()
+    onSaved?.(lead.id, "pick")
     showUndo(lead, status, changeId)
   }
 

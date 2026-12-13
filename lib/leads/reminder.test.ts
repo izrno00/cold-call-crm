@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { followUpState, isDemoStillOpen, leadReminder } from "./reminder"
+import { callbackTime, followUpState, isDemoStillOpen, leadReminder } from "./reminder"
 
 const ZAGREB = "Europe/Zagreb"
 const NOW = new Date("2026-12-14T10:00:00Z") // Monday, 11:00 in Zagreb
@@ -120,5 +120,14 @@ describe("isDemoStillOpen", () => {
     expect(isDemoStillOpen({ status: "no_answer", follow_up_at })).toBe(true)
     expect(isDemoStillOpen({ status: "demo_sent", follow_up_at })).toBe(false)
     expect(isDemoStillOpen({ status: "no_answer", follow_up_at: null })).toBe(false)
+  })
+})
+
+describe("callbackTime", () => {
+  it("names the day unless it is today for the user", () => {
+    expect(callbackTime("2026-12-14T08:05:00Z", NOW, ZAGREB)).toBe("Today 09:05")
+    expect(callbackTime("2026-12-12T13:30:00Z", NOW, ZAGREB)).toBe("12 Dec, 14:30")
+    // Still Sunday evening in New York.
+    expect(callbackTime("2026-12-14T03:00:00Z", NOW, "America/New_York")).toBe("13 Dec, 22:00")
   })
 })

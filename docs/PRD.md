@@ -1,6 +1,6 @@
 # CallScan: Product Requirements (PRD)
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 Status: approved baseline. This file is the source of truth for **what** to build. [Tech.md](Tech.md) covers **how**, and [DB.md](DB.md) covers the data model.
 
 Sources, in order of authority (later items lose on conflict):
@@ -50,8 +50,9 @@ There are two roles: **admin** (the owner, exactly one in practice) and **caller
 | Own lists and leads: import, add, edit, delete, merge, export | ✅ | ✅ |
 | Set New / No answer / Call later / Demo awaiting / Pending payment / Lost on own leads | ✅ | ✅ |
 | Set **Demo sent** (any lead, own or a caller's) | ❌ | ✅ |
+| Set **Lost** on a caller's lead, from the [Admin queue](#94-admin-queue) | ❌ | ✅ |
 | Set **Sold** (any lead) and record the sale amount and commission | ❌ | ✅ |
-| Change a lead that is already **Sold** | ❌ | ✅ |
+| Edit or cancel a sale (a **Sold** lead changes only this way) | ❌ | ✅ |
 | See **sale amounts** and total revenue | ❌ | ✅ |
 | See own commission, payments and amount owed | ✅ | n/a (no commission on own sales) |
 | Record commission payments | ❌ | ✅ |
@@ -62,7 +63,7 @@ There are two roles: **admin** (the owner, exactly one in practice) and **caller
 | See other users' leads | ❌ | Only in the [Admin queue](#94-admin-queue), follow-ups and sold leads |
 | Invite and deactivate users, set audit limits | ❌ | ✅ |
 
-The admin **cannot** browse or edit other users' lists. Their only views of other users' leads are the queue (Demo awaiting, Pending payment), the follow-up overview, and sold or commission records.
+The admin **cannot** browse or edit other users' lists. Their only views of other users' leads are the queue (Demo awaiting, Pending payment, Demo sent), the follow-up overview, and sold or commission records.
 
 ---
 
@@ -102,7 +103,8 @@ Every lead has exactly one status, shown as a coloured badge. The badge is the d
 
 Rules:
 - Callers may move a lead between any statuses except **Demo sent** and **Sold**, and cannot change a lead that is **Sold**. A caller **can** move a **Demo sent** lead, which is the normal result of a follow-up.
-- The admin can set any status. On the admin's **own** leads, the caller statuses work exactly as they do for a caller (they count as the admin's dials). Demo sent and Sold never count as dials.
+- On the admin's **own** leads, the caller statuses work exactly as they do for a caller (they count as the admin's dials). On a **caller's** lead the admin can set only Demo sent, Sold and Lost, and only while the lead is in the [Admin queue](#94-admin-queue) (owner, 2026-12-13). None of those count as dials, and Demo sent and Sold never do.
+- A **Sold** lead changes only through **Cancel sale** ([§9.5](#95-sold-and-commission)). Sold has no 10-second Undo.
 - Pending payment can be set directly from a call, without a demo.
 - Lost can be changed back, because callers sometimes pick it by mistake.
 - Only the user who set a status sees prompts for its required fields. Values entered earlier (e.g. a demo contact) are pre-filled.
@@ -110,7 +112,7 @@ Rules:
 - **Call later** offers quick picks (In 1 hour, Tomorrow, In 2 days, Next week) plus a calendar and a time, in the user's timezone. Past times can't be picked.
 - **Demo contact** is pre-filled from the lead's own contact details. A new one is saved to the lead if that field was empty.
 - **Lost** shows the six reasons plus **Skip**.
-- **Demo sent** (admin) has its own "Not a call" group in the dropdown. Sending a demo again starts from the last link and note.
+- **Demo sent** and **Sold** (admin) have their own "Not a call" group in the dropdown. Sending a demo again starts from the last link and note.
 - Nothing happens automatically after repeated No answers. A lead never becomes Lost on its own.
 
 ### 4.2 Dial rules
@@ -168,6 +170,9 @@ Owner decisions, 2026-12-11:
   - Their dials, sales and payment history **stay** in the admin stats, marked "inactive".
   - **Unpaid commission stays owed**, and the admin can still record payments against it.
   - Pending transfers to or from the user are cancelled.
+  - The dialog first shows the user's lists, leads and **open deals** (Demo awaiting, Demo sent, Pending payment), so the admin can finish those first. Leads moved to the admin are the admin's own: a later sale earns the user **no commission**.
+  - A deactivated user who tries to log in sees "This account has been deactivated. Contact your admin."
+  - **Reactivate** restores the login, not the leads.
 - Logging out is done from Settings (and the user menu).
 
 ---
@@ -178,6 +183,8 @@ What's happening this month and what needs doing today. Details below were confi
 
 - **No live updates.** The page reloads its data after the user's own status picks, and when the user returns to the page or the browser tab. Overdue labels update every minute.
 - The chosen metric, period and Me / Team are kept in the URL, so they survive a reload. Opening Dashboard from the sidebar starts with the defaults.
+
+The content sits in a centred column of limited width (1152 px), so it doesn't stretch across a wide screen (owner, 2026-12-13). The lead tables keep the full width.
 
 From top to bottom:
 
@@ -192,9 +199,11 @@ From top to bottom:
 
 The first three cards also show, in small text, the comparison with the same day of last month ("12 more than by this day last month").
 
-Plus a small **earnings summary** for callers: commission earned this month, paid, and owed in total (links to Payments). It comes with M5; until then the Sales card and the Sales graph show 0.
+Under the cards, a small **earnings summary** (details confirmed 2026-12-13). It comes with M5; until then the Sales card and the Sales graph show 0.
+- **Callers:** commission **earned this month**, **paid this month** and **owed in total**, linking to Payments.
+- **Admin:** **revenue this month** (follows the Me / Team switch) and the **commission owed to the team** (the same in both), linking to Sales.
 
-**Admin:** a **Me / Team** switch above the cards. *Me* shows the admin's own numbers. *Team* shows totals for all users, including deactivated ones. The default is *Me*. The admin's earnings summary shows total commission owed to the team instead.
+**Admin:** a **Me / Team** switch above the cards, next to the page title (under it on a phone). *Me* shows the admin's own numbers. *Team* shows totals for all users, including deactivated ones. The default is *Me*.
 
 ### 6.2 Comparison graph
 
@@ -356,11 +365,11 @@ A table of all users (active and inactive), **filterable by month** (default: th
 | Dials | In the selected month |
 | Positive answers | In the selected month |
 | Sales | Sold in the selected month |
-| Commission | Earned in the selected month; total paid; total owed |
+| Commission | Earned in the selected month; paid and owed are all-time totals. Empty for the admin. |
 | Open follow-ups | Follow-ups due or overdue now |
-| Lost reasons | A breakdown of the month's Lost reasons |
+| Lost reasons | A breakdown of the month's Lost reasons, from the user's own calls |
 
-Clicking a user opens a detail view: the same stats, the list of their follow-ups (lead, demo sent date, due date), their sales and commission records, and their settings (**audits per day**, **ranking check allowed**). Actions: **Deactivate** (see [§5](#5-accounts-and-authentication)).
+Clicking a user opens a detail view: the same stats, the list of their follow-ups (lead, demo sent date, due date), their sales and commission records, and their settings (**audits per day**, **ranking check allowed**). It is its own page. Actions: **Pay all owed** ([§9.5](#95-sold-and-commission)), **Deactivate** and **Reactivate** (see [§5](#5-accounts-and-authentication)).
 
 ### 9.2 Invites
 
@@ -368,26 +377,33 @@ Enter an email to send an invite. Lists pending, accepted and revoked invites (p
 
 ### 9.3 Follow-ups overview
 
-The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag ([§4.4](#44-follow-ups)). Built in M5.
+The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag ([§4.4](#44-follow-ups)): overdue first, then due, then upcoming. Callers' leads are **read-only** here; opening one shows its contact details, demo link and notes. Built in M5.
 
 ### 9.4 Admin queue
 
-One page listing every **Demo awaiting** and **Pending payment** lead from all users, oldest first. Each entry shows: company, owner (the caller), status, contact channel and detail, agreed price (Pending payment), owner name, website badges and link, the caller's notes, and the audit.
+One page listing the leads of all users that wait for the admin, oldest first, in three tabs: **Demo awaiting**, **Pending payment** and **Demo sent** (every open follow-up, also after a No answer). The sidebar shows the number of Demo awaiting and Pending payment leads next to Queue (owner, 2026-12-13). Each entry shows: company, owner (the caller), status, contact channel and detail, agreed price (Pending payment), owner name, website badges and link, the caller's notes, and the audit.
 
 Actions:
 - **Mark Demo sent**: requires the **demo link** and takes an optional note. It sets `demo_sent_at` to now and schedules the follow-up for 2 days later. The caller gets a notification.
+  In the Demo sent tab the same action sends the link again.
 - **Mark Sold**: opens the Sold form ([§9.5](#95-sold-and-commission)).
+- **Mark Lost**: with the optional reason. It isn't a dial and doesn't count in anyone's Lost reasons.
 
 ### 9.5 Sold and commission
 
 - **Mark Sold** opens one form with:
-  - **Sale amount** in EUR, **visible only to the admin**.
-  - **Commission amount** in EUR, chosen per sale. Not asked when the lead belongs to the admin, because the admin gets no commission on their own sales.
-  - Sale date (default today).
+  - **Sale amount** in EUR, **visible only to the admin**, pre-filled from the agreed price.
+  - **Commission amount** in EUR, chosen per sale; €0 is allowed. Not asked when the lead belongs to the admin, because the admin gets no commission on their own sales.
+  - **Commission already paid** (off by default): records the full payment today.
+  - Sale date (default today, can be in the past, not in the future).
+  - An optional note that only the admin sees.
 - The caller gets a notification ("[Company] was marked Sold").
 - **Payments** are recorded on a commission as **date + amount** (+ optional note). One payment is the default; the admin can record several **partial payments**. **Owed = commission − sum of payments.**
-- The admin can edit or delete payments and edit commission amounts.
-- An **Admin Sales page** lists all sales with the sale amount, commission, paid, owed, caller and date, filterable by month, with totals (revenue, commission, paid, owed).
+- **Pay all owed** (on the user's page) settles every open commission of a user at once, with one date and note.
+- The admin can edit or delete payments. Callers see the payment notes.
+- The admin can edit a sale (amount, date, commission, note). The commission can't go below what is already paid.
+- **Cancel sale** puts the lead back to its previous status and removes the sale and its commission. It isn't possible while payments are recorded; delete those first.
+- An **Admin Sales page** lists all sales with the sale amount, commission, paid, owed, caller and date, filterable by month of the **sale date** (or All time), with totals (revenue, commission, paid, owed) for the sales shown.
 
 ### 9.6 Audit controls per user
 
@@ -402,6 +418,7 @@ Actions:
 - A table of the caller's sales: company, sale date, **commission amount**, paid so far, owed. The sale amount is **not** shown.
 - Payment history: date, amount, note, related sale.
 - The dashboard shows a short version of the same summary.
+- The admin earns no commission, so Payments isn't in their sidebar; they use the Sales page.
 
 ---
 
@@ -415,6 +432,7 @@ A bell in the header with an unread count. Events:
 - **Commission payment recorded** for you
 - **Leads received** (pending transfer), **transfer declined** / **accepted**
 - **Audit finished / failed** (only for audits that ran in the background)
+- **New in the queue** (admin only): a caller set Demo awaiting or Pending payment (owner, 2026-12-13)
 
 Clicking a notification opens the related lead, list or page and marks it as read. There is also a **Mark all read** action. New notifications appear live, without a page reload.
 
@@ -505,7 +523,7 @@ A quick audit that finds **the website weakness a caller can open the pitch with
 - **Currency:** EUR only, formatted `€1.234,56` or `€1,234.56` depending on the user's locale (default `hr-HR`).
 - **Accessibility:** keyboard-usable dropdowns and dialogs, visible focus, colour never the only signal (badges have text).
 - **App shell** (owner decisions, 2026-12-11):
-  - Sidebar: Dashboard, Leads (the lists page, `/lists`), Web Audit, Payments, plus a collapsible **Admin** group (Users, Queue, Sales, Invites, Follow-ups) shown only to the admin. On desktop the sidebar collapses to icons.
+  - Sidebar: Dashboard, Leads (the lists page, `/lists`), Web Audit, Payments (callers only), plus a collapsible **Admin** group (Users, Queue, Sales, Invites, Follow-ups) shown only to the admin. On desktop the sidebar collapses to icons.
   - Pages that aren't built yet stay in the nav and show a "Coming soon" placeholder (Web Audit included).
   - Mobile: the sidebar opens as a slide-in sheet from the header button. A bottom tab bar may be reconsidered in M10.
   - Header: theme switch (Dark / Light / System), notification bell, user menu (username + role, theme, Settings, Log out).
@@ -571,17 +589,18 @@ Detailed plan: [tasks/M3-leads-statuses-calls.md](../tasks/M3-leads-statuses-cal
 
 ### M4: Dashboard
 Detailed plan: [tasks/M4-dashboard.md](../tasks/M4-dashboard.md) (4 tasks, one session each, one per item below). The earnings summary **moved to M5** (owner, 2026-12-12), since it needs the commission tables.
-- [ ] Stat cards (incl. the red tint on Call later today) (M4 task 1)
-- [ ] Comparison graph (metric/period selectors, cumulative, faded remainder) (M4 task 2)
-- [ ] Overdue callbacks, Call later today, follow-ups due, Recent activity, lead side panel (M4 task 3)
-- [ ] Admin Me / Team switch (M4 task 4)
+- [x] Stat cards (incl. the red tint on Call later today) (M4 task 1). Sales shows 0 until M5.
+- [x] Comparison graph (metric/period selectors, cumulative, faded remainder) (M4 task 2). The dashboard content is now in a centred, limited-width column (owner, 2026-12-13).
+- [x] Overdue callbacks, Call later today, follow-ups due, Recent activity, lead side panel (M4 task 3). Each list loads at most 200 leads.
+- [x] Admin Me / Team switch (M4 task 4). Milestone walk-through done as the admin and as a caller (2026-12-13).
 
 ### M5: Admin
+Detailed plan: [tasks/M5-admin.md](../tasks/M5-admin.md) (8 tasks, one session each). The plan's order is different from this list, because most items need the sales tables: sales, payments, queue, follow-ups, dashboard, users, audit settings, deactivation.
 - [ ] Users page with month filter and user detail
 - [ ] Deactivate user (move or delete leads, ban login) and Reactivate; a deactivated user's login shows "This account has been deactivated. Contact your admin." (moved from M1)
-- [ ] Admin queue (Demo awaiting / Pending payment) with Demo sent and Sold actions
+- [ ] Admin queue (Demo awaiting / Pending payment / Demo sent) with Demo sent, Sold and Lost actions, and a count in the sidebar
 - [ ] Admin Follow-ups page (§9.3): all follow-ups grouped by user, with due date and overdue flag
-- [ ] Sold form, commission, payments (partial), Admin Sales page
+- [ ] Sold form, commission, payments (partial), Admin Sales page, cancel sale, Pay all owed
 - [ ] Caller Payments page
 - [ ] Dashboard: real sales numbers (fill `sales` in `dashboard_daily`) and the earnings summary (moved from M4)
 - [ ] Per-user audit limit and ranking permission
@@ -591,7 +610,7 @@ Detailed plan: [tasks/M4-dashboard.md](../tasks/M4-dashboard.md) (4 tasks, one s
 - [ ] Pending transfers: accept, decline, cancel; "Sent by" label
 
 ### M7: Notifications and email
-- [ ] Notifications table, bell with realtime updates
+- [ ] Notifications table, bell with realtime updates (incl. Demo sent, Sold and payments from M5, and new queue items for the admin)
 - [ ] Morning summary email (hourly cron, 08:00 local) and settings toggle
 - [ ] Auth emails through custom SMTP
 

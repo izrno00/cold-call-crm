@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import type { ActionResult } from "@/lib/action-result"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { NOTES_MAX } from "@/lib/leads/form"
+import { cleanNotes, NOTES_MAX } from "@/lib/leads/form"
 
 /** Typing stops this long before the note is saved. */
 const SAVE_DELAY_MS = 800
@@ -16,7 +16,8 @@ type Status = "idle" | "saving" | "saved" | "error"
 /**
  * The lead's note: saved 800 ms after typing stops, when the field loses
  * focus, and when the panel closes (the page changes, the row collapses). A
- * failed save keeps the text and offers Retry.
+ * failed save keeps the text and offers Retry. A note changed elsewhere (the
+ * status pop-up) is taken over, unless there is unsaved text here.
  */
 export function LeadNotes({
   leadId,
@@ -68,6 +69,13 @@ export function LeadNotes({
     }
     if (error === null && latest.current !== saved.current) void save()
   }
+
+  useEffect(() => {
+    if (saving.current || latest.current !== saved.current) return
+    if (notes === cleanNotes(saved.current)) return
+    saved.current = latest.current = notes ?? ""
+    setText(saved.current)
+  }, [notes])
 
   const flush = useRef(save)
   useEffect(() => {

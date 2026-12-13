@@ -1,6 +1,6 @@
 # CallScan: Architecture & Tech Stack
 
-Last updated: 2026-12-11
+Last updated: 2026-12-13
 Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Update this file whenever the architecture, a dependency or a convention changes.
 
 ---
@@ -34,7 +34,7 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 | `libphonenumber-js` | Normalizing phones to E.164 for duplicate checks (`lib/phone.ts`, the `/min` metadata) | M2 ✅ |
 | `@tanstack/react-table` | Lead table (shadcn Table + TanStack). **v9**: `useTable` + `tableFeatures`, not the v8 `useReactTable` most examples show. Filtering, sorting and paging stay on the server. | M3 ✅ |
 | `date-fns`, `@date-fns/tz` | Day and clock-time math in a user's timezone (`lib/time.ts`: `TZDate`, `startOfDay`, `addDays`). Display formatting stays with `Intl` (`lib/format-date.ts`). `react-day-picker` v10 (the shadcn `calendar`) also uses them. | M3 ✅ |
-| `recharts` | Installed by the shadcn `chart` component | M4 |
+| `recharts` (3.8) | Installed by the shadcn `chart` component. Used for the dashboard's comparison graph. | M4 ✅ |
 | `sonner` | Installed by the shadcn `sonner` component (toasts, later the Undo toast) | M1 ✅ (pulled forward from M3) |
 | `resend` | Morning email | M7 |
 | `@anthropic-ai/sdk` | Web audit AI | M8 |
@@ -44,7 +44,7 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 
 The installed `cn` package (`lib/utils.ts` re-exports `cn` from it) was added by the shadcn preset. Keep using `@/lib/utils`.
 
-shadcn components installed in M0: avatar, badge, button, card, collapsible, dropdown-menu, empty, field, input, label, popover, separator, sheet, sidebar, skeleton, tooltip. Added in M1: sonner, table, alert-dialog, switch, radio-group, select, combobox, input-group (+ textarea, its dependency), spinner. Added in M2: dialog, pagination, checkbox (task 1), tabs (task 3). Added in M3: alert (task 2), calendar (task 3; it type-checks with react-day-picker v10 as generated).
+shadcn components installed in M0: avatar, badge, button, card, collapsible, dropdown-menu, empty, field, input, label, popover, separator, sheet, sidebar, skeleton, tooltip. Added in M1: sonner, table, alert-dialog, switch, radio-group, select, combobox, input-group (+ textarea, its dependency), spinner. Added in M2: dialog, pagination, checkbox (task 1), tabs (task 3). Added in M3: alert (task 2), calendar (task 3; it type-checks with react-day-picker v10 as generated). Added in M4: chart (task 2; unchanged, no lucide). Its class for the axis text colour doesn't match Recharts 3.8's markup, so give each axis `tick={{ fill: "var(--muted-foreground)" }}`.
 
 **Hand-edited `components/ui` file:** `spinner.tsx` (M1). The generated component types its props as `React.ComponentProps<"svg">`, which doesn't fit the Remix icon's props (`children` clash) and fails `tsc`. The only change is the prop type: `React.ComponentProps<typeof RiLoaderLine>`. Re-adding it with the CLI brings the error back. `hooks/use-mobile.ts` (generated with the sidebar) was rewritten with `useSyncExternalStore`, same API, because the generated version fails the `react-hooks/set-state-in-effect` lint rule. Re-adding the sidebar with the CLI would bring that back.
 
@@ -92,6 +92,7 @@ hooks/
   use-mobile.ts              # used by the shadcn sidebar
   use-now.ts                 # useNow(serverNow): the time to the minute, ticking; the server's value is used for hydration
   use-page-hidden.ts         # usePageHidden(): whether Next has hidden the page, and a callback when the user comes back
+  use-refresh-on-return.ts   # useRefreshOnReturn(): reloads the page's data on return from another page, or from another browser tab (at most every 30 s)
   use-transient-open.ts      # useTransientOpen / useTransientState: dialog and menu state that resets when Next hides the page
 features/
   <module>/                  # auth, invites, settings, lists, leads, import, dashboard, admin, transfers, notifications, audits, payments
@@ -130,6 +131,9 @@ lib/
                              #   form.ts (Add/Edit lead form ↔ columns on top of mapRow, contact-field cleaning), status-details.ts (which status fields the expanded view shows),
                              #   status-pick.ts (a status pick → `set_lead_status` details, demo-contact defaults, price and demo-link parsing, the optimistic row patch of a quick pick),
                              #   reminder.ts (the callback or follow-up line under the status badge: upcoming, due, overdue)
+  dashboard/                 # pure, tested (M4): period.ts (this month or week so far and the same days of the previous one, from the rows of `dashboard_daily`, the
+                             #   comparison text and the graph's points), view.ts (Me / Team and the graph's metric and period in the URL, without the defaults),
+                             #   sections.ts (which work list a lead belongs to, the held leads, merging server leads with the user's own changes)
   format-date.ts             # formatDateTime / formatDay in a given IANA timezone, tested
   search.ts                  # searchPattern(): typed text → `ilike` pattern for leads.search_key, tested
   download.ts                # downloadCsv(): saves CSV text from the browser
@@ -137,13 +141,14 @@ lib/
   hours.ts                   # parseWorkingHours(): Outscraper JSON / csv-compatible / own JSON → { mon: [["09:00","17:00"]], … }, tested; storedWorkingHours() reads the stored JSON back
   open-now.ts                # openState() / openLabel(): "Open", "Opens 9:00", "Closed" from the hours, in Europe/Zagreb for every lead, tested
   server-now.ts              # serverNow(): the request's time (server-only, `io()`), passed to `useNow`
-  time.ts                    # user-timezone helpers, tested incl. both daylight-saving changes: start of day, add days, day + time ↔ UTC, the Call later quick picks and default time (M3). Period ranges for the dashboard come in M4.
+  time.ts                    # user-timezone helpers, tested incl. both daylight-saving changes: start of day, add days, day + time ↔ UTC, the Call later quick picks and default time (M3)
   money.ts                   # formatMoney(): EUR in hr-HR, tested
   audit/                     # fetcher, pagespeed, serp, claude prompt + schema, pipeline steps
   email/                     # Resend client + morning summary template
 proxy.ts                     # session refresh + auth redirects (Next 16 "proxy", formerly middleware)
 supabase/
   migrations/                # SQL migrations, timestamped, mirrored in DB.md "Migration log"
+  tests/                     # RLS scripts (never commit, PASS/FAIL lines) and the M4 test data, all run by the owner in the SQL editor
   templates/                 # Auth email templates + README with the one-time dashboard checklist
 ```
 
@@ -175,6 +180,12 @@ Conventions:
 - **Lead rows live in client state** (`features/leads/components/leads-view.tsx`). Server rows are merged in, and a row changed in this view keeps its place even if it no longer matches the filter (`lib/leads/rows.ts`). Status picks (M3 task 3) patch the row from the Server Action's result without `refresh()`, then show a Sonner toast with **Undo** (10 s) that calls `undo_status_change`.
 - **One lead can be on two pages** (its list, and `/lists?q=…`), and Next keeps both mounted. A lead view reloads its rows when the user comes back to it, and a status saved or undone from a hidden view refreshes the page on screen (`hooks/use-page-hidden.ts`).
 - **The current time is never read during render.** Pages pass `serverNow()` to `LeadsView`, and rows read the ticking time from `LeadDisplayContext` (with the timezone, and whether to name each lead's list).
+- **The database decides what "today" is on the dashboard.** `dashboard_daily` returns one row per day up to today in the user's timezone, and `lib/dashboard/period.ts` works out the totals and comparisons from those rows, never from the clock. The cards and the graph share one request through `getDashboardDaily` (React `cache()`).
+- **No live updates on the dashboard.** `router.refresh()` runs when the user comes back to the page or to the browser tab (`hooks/use-refresh-on-return.ts`), after every saved pick and Undo, and when the clock makes a callback overdue or starts a new day.
+- **The dashboard's choices go through one provider** (`features/dashboard/components/dashboard-view.tsx`). The graph's metric and period only change the URL (`history.replaceState`); Me / Team is a `router.replace` that loads new numbers. `replaceState` cancels a navigation that is still loading, so a metric or period picked during that time joins the navigation instead.
+- **Me / Team is decided on the server** (`parseScope`): `?scope=team` from a caller is read as `me`, and the database functions refuse it too. In Team mode only numbers and the calls' company, status, time and username reach the browser; `getRecentActivity` drops every lead that isn't the admin's own.
+- **The dashboard's leads also live in client state** (`features/dashboard/components/dashboard-lists.tsx`, rules in `lib/dashboard/sections.ts`). A lead that was just called is *held* in its list until the Undo time ends. The server's copy wins on a refresh, except for a lead that is still being saved; a held lead, or the one open in the panel, stays even if the server no longer returns it.
+- **A dialog over a panel** is rendered inside the panel's `SheetContent`, so Base UI treats it as nested and Escape closes only the dialog. Nested dialogs get no backdrop, so the panel adds its own scrim.
 - **Lead queries always filter by `owner_id`.** The admin's RLS policy also returns callers' leads in active statuses, so RLS alone would mix them into the admin's own lists, counts and exports.
 - **Realtime:** the notification bell and audit progress subscribe to Supabase Realtime `postgres_changes` on `notifications` and `audits`, filtered by `user_id` / `owner_id`. RLS applies to Realtime.
 - **Pagination:** server-side with `range()`. Search, filters, sort and page are kept in URL search params (`lib/leads/view.ts`), so pages can be shared and the back button works. Page links are `next/link`, so the selection and toasts survive a page change. Links to later pages carry `shift`, the number of rows that left the filter while calling, so the next page doesn't skip leads.
@@ -209,7 +220,7 @@ Conventions:
 - **CSV export, template and merge (M2):** `/lists/export` is a GET route handler, so the Export buttons and menu items are plain `<a href>` links (not `<Link>`) and the browser downloads the `Content-Disposition: attachment` response without leaving the page. It reads leads in pages of 1,000 (PostgREST's row cap) and only from lists the user owns; the admin's wider `leads` read policy can't leak into an export. Route handlers don't run the `(app)` layout, so the handler calls `getCurrentUser()` itself. The blank template is built in the browser (`DownloadTemplateButton`, a Blob from `blankTemplateCsv()`). Merging calls the `merge_lists` RPC through the `mergeLists` action.
 - **CSV import (M2):** the file is parsed in the browser (`lib/csv`); the preview's team-wide duplicate check calls the `checkDuplicates` action (`find_duplicates` RPC). `importLeads` maps every row again with `mapRow`, repeats the duplicate check and applies the user's ticks with `resolveImport` (`lib/csv/import-plan.ts`), then calls `import_leads` and `redirect()`s to `/lists/[id]?import=<id>`. Skipped rows are loaded on demand by `loadSkippedRows` when the sheet opens.
 - **Dev logging:** `next.config.ts` sets `logging.serverFunctions: false`. By default `next dev` prints every Server Action call **with its arguments**, which would put passwords and invite emails in the terminal. Keep it off.
-- **Deactivation (M5):** the `deactivate_user` RPC handles DB state (moving or deleting leads, cancelling transfers, `is_active=false`). The Server Action also bans the auth user (`auth.admin.updateUserById(id, { ban_duration: '876000h' })`), so existing sessions can't refresh.
+- **Deactivation (M5 task 8, planned):** the `deactivate_user` RPC handles DB state (moving or deleting leads, `is_active=false`; M6 adds cancelling transfers). The Server Action then bans the auth user (`auth.admin.updateUserById(id, { ban_duration: '876000h' })`), so existing sessions can't refresh; if the ban fails, `is_active` still keeps the user out. Reactivating lifts the ban (`'none'`) first, then calls `reactivate_user`. An open session ends at the next page load: `getSessionUser()` sends an inactive profile to `/auth/signout`, and the login page says the account was deactivated.
 - **Auth emails** use Supabase's built-in mailer until M7, which only delivers to members of the Supabase organization (about 2 emails an hour). M7 switches to **Resend SMTP** (Supabase Auth → SMTP).
 
 ---

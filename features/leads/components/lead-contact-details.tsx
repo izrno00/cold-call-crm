@@ -80,6 +80,17 @@ function ContactInput({
   // The value last stored, to tell whether blur has anything to save.
   const [savedValue, setSavedValue] = useState(stored ?? "")
 
+  // Changed elsewhere (the status pop-up fills an empty email, say): take it
+  // over, unless something is being typed or saved here.
+  const [seen, setSeen] = useState(stored)
+  if (seen !== stored) {
+    setSeen(stored)
+    if (!saving && text.trim() === savedValue.trim()) {
+      setText(stored ?? "")
+      setSavedValue(stored ?? "")
+    }
+  }
+
   async function save() {
     if (saving || text.trim() === savedValue.trim()) return
     setSaving(true)

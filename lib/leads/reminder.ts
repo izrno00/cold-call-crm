@@ -87,3 +87,12 @@ export function leadReminder(lead: Lead, now: Date, timeZone: string): Reminder 
   }
   return { state: "upcoming", text: `Callback ${shortDay(date)}, ${time}` }
 }
+
+/**
+ * When a callback is or was, for a list that already says what it is: "Today
+ * 14:30" or "12 Dec, 14:30", in the user's timezone.
+ */
+export function callbackTime(callbackAt: string, now: Date, timeZone: string): string {
+  const { date, time } = toLocalDateTime(new Date(callbackAt), timeZone)
+  return date === todayIn(now, timeZone) ? `Today ${time}` : `${shortDay(date)}, ${time}`
+}

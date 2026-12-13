@@ -478,6 +478,22 @@ export type Database = {
       }
     }
     Functions: {
+      dashboard_callbacks: {
+        Args: { p_scope?: string }
+        Returns: {
+          overdue: number
+          today: number
+        }[]
+      }
+      dashboard_daily: {
+        Args: { p_scope?: string }
+        Returns: {
+          day: string
+          dials: number
+          positives: number
+          sales: number
+        }[]
+      }
       delete_leads: {
         Args: { p_ids: string[] }
         Returns: string[]

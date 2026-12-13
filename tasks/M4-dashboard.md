@@ -4,13 +4,129 @@
 
 Run in order, 1 → 4, one agent session each. Each task builds on the one before it.
 
-- [ ] **Task 1:** Database functions, stat cards, refresh rules, test data script
-- [ ] **Task 2:** Comparison graph (metric and period selectors, cumulative, faded remainder)
-- [ ] **Task 3:** Overdue callbacks, Call later today, Follow-ups, Recent activity, lead side panel
-- [ ] **Task 4:** Admin Me / Team switch; milestone check
+- [x] **Task 1:** Database functions, stat cards, refresh rules, test data script
+- [x] **Task 2:** Comparison graph (metric and period selectors, cumulative, faded remainder)
+- [x] **Task 3:** Overdue callbacks, Call later today, Follow-ups, Recent activity, lead side panel
+- [x] **Task 4:** Admin Me / Team switch; milestone check
 
 ### Deviations from the plan
 _(each task adds its own here)_
+
+**Task 1**
+- **The migration inserts its own history row**, so there is one file to run.
+- **`dashboard_callbacks` is one query for both scopes**, not two: it starts from `profiles` and uses `leads (owner_id, callback_at)` per owner. `dashboard_daily` has the two separate branches.
+- **The refresh limit of 30 seconds applies to the browser tab only.** Coming back from another page of the app always reloads, because the user may just have recorded a call there.
+- **The seed gives the two users different totals on purpose:** the admin makes more calls this month than last, the caller fewer. The caller is `test.invite`, set at the top of the file.
+- **SQL tested on a local PGlite copy** of all 11 migrations, at ten moments: just before and after midnight, 31 March, 1 January, 29 February, 1 May and both daylight-saving Sundays. All 33 checks passed each time, also with the seed data in place. With 150,000 log rows each scope takes about 10 ms.
+- **Migration and RLS script run by the owner (2026-12-13).** All 33 checks PASS on the real database, read from the Postgres log. The generated types match the file. Advisors: lint 0029 for the two functions (intended), nothing else new.
+- **The tinted card uses the normal text colour** for its title and second line. Muted text on the tint has a contrast of only 3.84:1 in the light theme.
+- **Browser check** (production build on port 3001, Chrome, as the admin, with the seed data):
+  - The four cards match a read-only query: 97 dials (52 by the same day last month), 29 positive answers (15), 0 sales, 8 callbacks today, 7 overdue. Before the seed, with no callbacks, the card had no tint and no second line.
+  - No answer on an overdue callback on the Leads page, then Dashboard: 98 dials, 7 today, 6 overdue. Undo pressed on the dashboard put all three back.
+  - Coming back from Leads reloads the data, also with the browser's Back button. A return to the browser tab (simulated event) reloads it once, then not again for 30 seconds.
+  - Dark and light, desktop and 390 px, no sideways scrolling, no console errors.
+  - **Not checked in the browser:** a caller account. The numbers were checked in the database as `test.invite` instead (59 dials, 17 positive, 8 today, 7 overdue: only their own), and the RLS script covers the refusals. Task 4's milestone check includes a caller login.
+- **Test data left in the database on purpose**, for tasks 2 to 4: the lists "M4 test" of the admin and `test.invite`. Run `m4_seed.sql` again on the day of each task, since its times are relative to now.
+
+**Task 2**
+- **Added at the owner's request (2026-12-13):** the dashboard content is in a centred container, `max-w-6xl` (1152 px), in `dashboard/page.tsx`. Tasks 3 and 4 put their sections inside it. From `xl` a three-column row gets about 370 px per column at most.
+- **This period's line has one colour per theme:** `--chart-5` in light (7.05:1 on the card) and `--chart-2` in dark (8.88:1), through `theme` in the chart config, so `globals.css` has no new tokens. `--chart-3` and `--chart-4` pass 3:1 in both themes, but `--chart-4` is too close to the grey line in light.
+- **A dot marks today** on this period's line. On the 1st and on Mondays the line is only that point.
+- **On the last day of the previous period** (31 March, Sundays) `previousRest` is null everywhere, since nothing is left to fade.
+- **`period.ts` also has `countText`** ("1 dial", "84 dials") for the headline. The helper that writes the query string is `dashboardSearch` in `view.ts`; task 4 adds `scope` to it.
+- **No line animation**, so a switch or a refresh shows the new numbers at once.
+- **Browser check** (production build on port 3001, Chrome, as the admin, with the seed data):
+  - Dials and positive answers for both periods match a read-only query (month 97 vs 52 dials, week 67 vs 35). Sales is flat at 0.
+  - Switching makes no request. A direct link keeps the choice, and so does the Back button; the sidebar link resets it.
+  - Tooltip with the mouse and with the arrow keys; after today it shows only the last period.
+  - No answer on the Leads page: 68 dials in the graph. Undo on the dashboard: 67 again.
+  - Dark and light, desktop and 390 px, no sideways scrolling, no console errors on a clean load.
+  - **Not checked in the browser:** a caller account (Task 4's milestone check includes it). The graph uses the same query as the cards.
+
+**Task 3**
+- **`sectionOf` is built on `leadReminder`**, not directly on `followUpState` (which `leadReminder` uses), so a list and the label under the badge can't disagree. A callback turns overdue one minute after its time (14:31 for 14:30), as in the lead table; the card follows with the refresh at that moment.
+- **A held lead keeps its place through the time it had**, not an index, so it stays put while other items come and go.
+- **The status pop-up is nested in the panel**, as the plan's fallback describes. Escape closes only the pop-up. Base UI gives a nested dialog no backdrop, so the panel stayed bright and its close button could be clicked under the pop-up. `dashboard-lists.tsx` adds a scrim over both; a click on it closes only the pop-up.
+- **Notes and contact fields now follow a change made in the status pop-up** (`lead-notes.tsx`, `lead-contact-details.tsx`), unless something unsaved is typed there. Before, the open details kept the old note, and typing in it would have overwritten the new one. This also fixes the Leads page.
+- **`queries.ts` filters the embedded lead** (`lead.owner_id`), so a lead that isn't the user's own never leaves the database. Task 4's team activity must keep that filter and drop only the one on `actor_id`. `ActivityCall.username` is ready for it.
+- **In the panel, Back returns the focus to the lead it came from**, and the list keeps its scroll position.
+- **`lib/leads/reminder.ts` also has `callbackTime`** ("Today 14:30", "12 Dec, 14:30"), and `lead-fields.tsx` has `ResponsivePhone` (a dialer link below `md`, plain text above).
+- **Known and left alone:** if the Undo toast was hovered and the same lead is called again while it is still open, the new toast closes after the old one's remaining time instead of 10 seconds. Sonner doesn't restart the timer of a toast with the same id. This has been so since M3.
+- **Browser check** (production build on port 3001, Chrome, as the admin, with the seed data from earlier the same night):
+  - 8 overdue, 5 later today and 6 follow-ups match a read-only query.
+  - No answer on an overdue callback: new badge at once, then cards, graph and activity within a second; the item left after 10 s. Undo within 10 s and after it had left the list both restored everything.
+  - Call later again for later today: held under Overdue, then moved to Call later today. Demo sent: held with its new follow-up date, then left; it isn't in Recent activity.
+  - Picks from the panel and from Show all, also with the keyboard. Undo with the panel open. A note typed and the panel closed at once was saved.
+  - A callback turned overdue without a reload, and the card went from 5 to 6 overdue.
+  - Leads page: pick with a pop-up, Undo and notes still work. The panel is closed after leaving the page and coming back.
+  - Dark and light, desktop and 390 px (in a frame), no sideways scrolling, no console errors from the app. The three-column layout was checked by hiding Overdue by hand.
+  - **Not checked in the browser:** a caller account (Task 4's milestone check includes it), and a lead deleted elsewhere while it is open (nothing was deleted; the merge rules are unit-tested). The cap of 200 was not reached either.
+- **Test data was changed by this check** (extra calls, two test notes). Run `m4_seed.sql` again before task 4.
+
+**Task 4**
+- **The switch is in the page header's action slot**, on the right of the title (under it on phones). It is still above the cards, and it loads without pushing them down.
+- **A second file, `dashboard-view.tsx`**, holds the state that the switch, the graph and the dimming share. `history.replaceState` (metric and period) cancels a navigation that is still loading, so Week clicked right after Team put the switch back to Me. Such a click now joins the navigation, and neither is lost.
+- **`parseScope` takes the value, not all params**, like `parseMetric`. `DashboardScope` moved to `lib/dashboard/view.ts`.
+- **What dims while loading:** the cards, the graph and Recent activity. The three work lists don't change with the switch, so they stay usable.
+- **"Yours" is also in the Show all panel.** The page description lost its "Your", which was wrong in Team mode.
+- **Browser check** (production build on port 3001, Chrome, with fresh seed data):
+  - **Admin:** Team matches a read-only query over all users: 156 dials (96 by the same day last month), 46 positive answers (27), 0 sales, 16 callbacks today, 16 overdue, and 109 dials this week (57). Me shows only the admin's own (97, 29, 8, 7).
+  - A pick in Team mode, also with the keyboard: cards, graph and activity update and the scope stays. Switching while the call is being saved or while the page reloads works, and a held lead keeps its place. Undo restores the numbers.
+  - Reload, the Back button and a direct link keep the scope; the sidebar link resets it.
+  - Callers' leads: with the activity limit raised to 60 for one test build, 23 calls by the caller were listed, 3 of them on leads the admin can read through RLS. None could be opened, and no caller's lead id was in the page.
+  - **Caller (`test.invite`):** no switch, also with `?scope=team`; their own numbers only (59, 17, 8, 8); no lead id or name of the admin in the page; no Demo sent in the menu; No answer and Undo work.
+  - Dark and light, desktop and 390 px (in a frame), no sideways scrolling, no console errors.
+  - Once, around 10:53 UTC, the new numbers took over 4 seconds. Supabase's log shows every request was slow in that minute, also the smallest; it didn't happen again.
+  - **Not checked in the browser:** a user with no leads and no calls (the owner doesn't have the login of `test2`). After the clean-up below, the owner's own dashboard shows this state.
+- **Advisors:** nothing new.
+
+### Clean-up for the owner (SQL editor)
+
+1. Run `supabase/tests/m4_seed_cleanup.sql`. The three numbers it shows should be 0.
+2. The old test rows from 11 and 12 December: 16 calls and 4 imports without a list. First look at them:
+
+```sql
+select 'call' as kind, s.id::text, s.company as name, p.username, s.to_status::text as status, s.created_at
+from public.status_changes s
+join public.profiles p on p.id = s.actor_id
+where s.id in (2, 4, 5, 6, 7, 8, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59)
+  and s.lead_id is null and s.created_at < '2026-12-12 02:00+00'
+union all
+select 'import', i.id::text, i.file_name, p.username, null, i.created_at
+from public.imports i
+join public.profiles p on p.id = i.owner_id
+where i.id in (
+    'ae6c76b2-6979-41d2-b97a-c0bd778b31f4', '984686a9-1205-4bff-8392-3ba51c7b8715',
+    '6d0c1082-2206-47ca-8fff-b03e7239faab', '2d6eb0ca-cbed-46d4-94e8-3a68f2cf8a04')
+  and i.list_id is null and i.created_at < '2026-12-12 02:00+00'
+order by kind, created_at;
+```
+
+3. If those are the 20 rows, delete them. This can't be undone. It names each row by id, so real calls can't match, and it stops without deleting anything if it doesn't find exactly 16 and 4:
+
+```sql
+do $$
+declare
+  v_calls integer;
+  v_imports integer;
+begin
+  delete from public.status_changes
+  where id in (2, 4, 5, 6, 7, 8, 49, 50, 52, 53, 54, 55, 56, 57, 58, 59)
+    and lead_id is null and created_at < '2026-12-12 02:00+00';
+  get diagnostics v_calls = row_count;
+
+  delete from public.imports
+  where id in (
+      'ae6c76b2-6979-41d2-b97a-c0bd778b31f4', '984686a9-1205-4bff-8392-3ba51c7b8715',
+      '6d0c1082-2206-47ca-8fff-b03e7239faab', '2d6eb0ca-cbed-46d4-94e8-3a68f2cf8a04')
+    and list_id is null and created_at < '2026-12-12 02:00+00';
+  get diagnostics v_imports = row_count;
+
+  if v_calls <> 16 or v_imports <> 4 then
+    raise exception 'Expected 16 calls and 4 imports, found % and %. Nothing was deleted.', v_calls, v_imports;
+  end if;
+end $$;
+```
 
 ---
 
@@ -46,7 +162,7 @@ Approved by the owner on 2026-12-12. The decisions below are in PRD §6, and the
 app/(app)/dashboard/page.tsx            rewritten in T1, extended by T2-T4
 features/dashboard/queries.ts           T1, T3
 features/dashboard/components/          stat-cards (T1), dashboard-refresh (T1), comparison-chart (T2),
-                                        dashboard-lists, reminder-section, recent-activity, dashboard-panel (T3), scope-switch (T4)
+                                        dashboard-lists, reminder-section, recent-activity, dashboard-panel (T3), scope-switch, dashboard-view (T4)
 lib/dashboard/period.ts + test          T1 (totals, comparison), T2 (chart points)
 lib/dashboard/sections.ts + test        T3
 lib/dashboard/view.ts + test            T2 (metric, period), T4 (scope)
