@@ -5,6 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useState } from "react"
 
+import { Badge } from "@/components/ui/badge"
 import {
   Collapsible,
   CollapsibleContent,
@@ -22,11 +23,13 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 
-import { ADMIN_NAV, isActivePath } from "./nav-items"
+import { ADMIN_NAV, isActivePath, QUEUE_PATH } from "./nav-items"
+import { useWaitingCount, type WaitingCount } from "./use-waiting-count"
 
 /** Admin section of the sidebar. Rendered only for the admin (see AppSidebar). */
-export function NavAdmin() {
+export function NavAdmin({ waiting }: { waiting: WaitingCount }) {
   const pathname = usePathname()
+  const waitingCount = useWaitingCount(waiting) ?? 0
   const { isMobile, setOpenMobile, state, setOpen } = useSidebar()
   const [open, setGroupOpen] = useState(true)
   const inAdmin = isActivePath(pathname, "/admin")
@@ -81,6 +84,14 @@ export function NavAdmin() {
                         }
                       >
                         <span>{item.title}</span>
+                        {item.href === QUEUE_PATH && waitingCount > 0 && (
+                          <Badge className="ml-auto min-w-5 px-1.5 tabular-nums">
+                            {waitingCount}
+                            <span className="sr-only">
+                              {waitingCount === 1 ? "lead waiting" : "leads waiting"}
+                            </span>
+                          </Badge>
+                        )}
                       </SidebarMenuSubButton>
                     </SidebarMenuSubItem>
                   )

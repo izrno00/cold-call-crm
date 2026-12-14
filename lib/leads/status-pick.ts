@@ -1,4 +1,4 @@
-import { parseDecimal } from "../csv/numbers"
+import { parseAmount, type AmountResult } from "../money-input"
 import {
   DEMO_CHANNELS,
   type DemoChannel,
@@ -63,28 +63,9 @@ export function defaultDemoChannel(lead: ContactSource): DemoChannel {
   return DEMO_CHANNELS.find((channel) => demoContactDefault(channel, lead)) ?? "email"
 }
 
-export const PRICE_MAX = 9_999_999_999.99
-
-export type PriceResult = { ok: true; value: number } | { ok: false; error: string }
-
-/**
- * An agreed price as typed: `1200`, `1200.50`, `1.200,50`, `1 200,5`, `1.200`
- * (a lone point followed by three digits is a thousands separator, as in
- * Croatian), with an optional € sign. Must be above 0, with at most 2 decimals.
- */
-export function parsePrice(text: string): PriceResult {
-  const cleaned = text.replace(/€|eur\b/gi, "").trim()
-  if (!cleaned) return { ok: false, error: "Enter the agreed price." }
-
-  const grouped = /^\d{1,3}(\.\d{3})+$/.test(cleaned) ? cleaned.replace(/\./g, "") : cleaned
-  const value = parseDecimal(grouped)
-  if (value === null || value < 0) return { ok: false, error: "Enter a price like 1200 or 1.200,50." }
-  if (value === 0) return { ok: false, error: "The price must be more than 0." }
-  if (Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
-    return { ok: false, error: "Use at most 2 decimals." }
-  }
-  if (value > PRICE_MAX) return { ok: false, error: "That price is too high." }
-  return { ok: true, value: Math.round(value * 100) / 100 }
+/** An agreed price as typed (`parseAmount`). It must be above 0. */
+export function parsePrice(text: string): AmountResult {
+  return parseAmount(text, { name: "agreed price" })
 }
 
 /** Limits of `set_lead_status` for Demo sent. */

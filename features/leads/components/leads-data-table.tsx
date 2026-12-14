@@ -38,6 +38,7 @@ import { LeadListLink } from "./lead-list-link"
 import { LeadOpenState } from "./lead-open-state"
 import { LeadReminder } from "./lead-reminder"
 import { LeadRowActions } from "./lead-row-actions"
+import { LeadSending } from "./lead-sending"
 import { StatusMenu } from "./status-menu"
 
 // Filtering, sorting and paging happen on the server, so only the state
@@ -166,6 +167,7 @@ const columns = helper.columns([
     cell: ({ row }) => (
       <div className="flex flex-col items-start gap-1">
         <StatusMenu lead={row.original} />
+        <LeadSending lead={row.original} />
         <LeadReminder lead={row.original} />
       </div>
     ),
@@ -200,6 +202,7 @@ export function LeadsDataTable({
   onSortChange,
   onExpandedChange,
   onEdit,
+  onSend,
   onDelete,
   renderDetails,
 }: {
@@ -212,6 +215,7 @@ export function LeadsDataTable({
   onSortChange: (sort: LeadSort, dir: SortDir) => void
   onExpandedChange: (id: string | null) => void
   onEdit: (lead: LeadRow) => void
+  onSend: (lead: LeadRow) => void
   onDelete: (lead: LeadRow) => void
   renderDetails: (lead: LeadRow) => React.ReactNode
 }) {
@@ -296,6 +300,7 @@ export function LeadsDataTable({
                     expanded={row.getIsExpanded()}
                     onToggleExpanded={() => row.toggleExpanded()}
                     onEdit={() => onEdit(row.original)}
+                    onSend={() => onSend(row.original)}
                     onDelete={() => onDelete(row.original)}
                   />
                 </TableCell>

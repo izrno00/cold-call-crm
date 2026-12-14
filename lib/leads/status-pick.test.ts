@@ -94,9 +94,9 @@ describe("parsePrice", () => {
     expect(value("   ")).toMatch(/Enter the agreed price/)
     expect(value("0")).toMatch(/more than 0/)
     expect(value("0,00")).toMatch(/more than 0/)
-    expect(value("-5")).toMatch(/Enter a price/)
-    expect(value("abc")).toMatch(/Enter a price/)
-    expect(value("12,3,4")).toMatch(/Enter a price/)
+    expect(value("-5")).toMatch(/Enter an amount/)
+    expect(value("abc")).toMatch(/Enter an amount/)
+    expect(value("12,3,4")).toMatch(/Enter an amount/)
   })
 
   it("refuses more than two decimals and absurd amounts", () => {

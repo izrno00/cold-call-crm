@@ -1,5 +1,6 @@
 -- M3 task 3: checks for `status_changes`, `set_lead_status` and `undo_status_change`.
--- Apply supabase/migrations/20261212120000_status_changes.sql first.
+-- Apply supabase/migrations/20261212120000_status_changes.sql and
+-- 20261213110000_admin_queue.sql first.
 -- Run in the Supabase SQL editor, in its own tab (not the migration's).
 -- Everything happens inside one transaction that never commits (it ends with
 -- an error, which aborts it), so nothing is saved. It creates fake users
@@ -72,12 +73,16 @@ insert into public.lists (id, owner_id, name) values
   ('00000000-0000-0000-0000-000000001005', '00000000-0000-0000-0000-0000000000c1', 'C list'),
   ('00000000-0000-0000-0000-000000001006', '00000000-0000-0000-0000-0000000000d1', 'D list');
 
+-- What "in a pending transfer" refers to (a foreign key since M6).
+insert into public.transfers (id, from_user, to_user, list_name, lead_count, status_counts) values
+  ('00000000-0000-0000-0000-00000000fa01', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'RLS transfer', 1, '{"new": 1}');
+
 insert into public.leads (id, list_id, owner_id, company, phone, phone_normalized, status, demo_channel, demo_contact, demo_link, follow_up_at, pending_transfer_id, email) values
   -- A's leads
   ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A new 1', '099 111 0001', '+385991110001', 'new', null, null, null, null, null, null),
   ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A new 2', '099 111 0002', '+385991110002', 'new', null, null, null, null, null, null),
   ('00000000-0000-0000-0000-00000000e003', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A new 3', '099 111 0003', '+385991110003', 'new', null, null, null, null, null, null),
-  ('00000000-0000-0000-0000-00000000e004', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A locked', '099 111 0004', '+385991110004', 'new', null, null, null, null, gen_random_uuid(), null),
+  ('00000000-0000-0000-0000-00000000e004', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A locked', '099 111 0004', '+385991110004', 'new', null, null, null, null, '00000000-0000-0000-0000-00000000fa01', null),
   ('00000000-0000-0000-0000-00000000e005', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A sold', '099 111 0005', '+385991110005', 'sold', null, null, null, null, null, null),
   ('00000000-0000-0000-0000-00000000e006', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A demo sent, overdue', '099 111 0006', '+385991110006', 'demo_sent', null, null, 'https://demo.test/a6', pg_temp.day_start('Europe/Zagreb', -1), null, null),
   ('00000000-0000-0000-0000-00000000e007', '00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A demo sent, due later', '099 111 0007', '+385991110007', 'demo_sent', null, null, 'https://demo.test/a7', pg_temp.day_start('Europe/Zagreb', 2), null, null),
@@ -413,7 +418,7 @@ begin
 end $$;
 
 reset role;
-update public.leads set pending_transfer_id = gen_random_uuid() where id = '00000000-0000-0000-0000-00000000e003';
+update public.leads set pending_transfer_id = '00000000-0000-0000-0000-00000000fa01' where id = '00000000-0000-0000-0000-00000000e003';
 delete from public.leads where id = '00000000-0000-0000-0000-00000000e002';
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
@@ -533,11 +538,14 @@ begin
 
   perform pg_temp.rec('Admin: Sold is refused here too (42501)', pg_temp.refused(pg_temp.s(e201, 'sold'), '42501', 'mark_sold'), '');
 
-  -- A caller's lead: Demo sent only.
+  -- A caller's lead: Demo sent and, since M5 task 3, Lost, only while it is in
+  -- the queue. m5_task3_admin_queue_rls.sql checks these rules in full.
   perform pg_temp.rec('Admin: No answer on a caller''s lead is refused (42501)',
     pg_temp.refused(pg_temp.s(e101, 'no_answer'), '42501'), '');
-  perform pg_temp.rec('Admin: Lost on a caller''s lead is refused (42501)',
-    pg_temp.refused(pg_temp.s(e101, 'lost'), '42501'), '');
+  perform pg_temp.rec('Admin: Lost on a caller''s lead outside the queue is refused (55000)',
+    pg_temp.refused(pg_temp.s(e101, 'lost'), '55000', 'The caller has changed this lead'), '');
+  perform pg_temp.rec('Admin: Demo sent on a caller''s lead outside the queue is refused (55000)',
+    pg_temp.refused(pg_temp.s(e101, 'demo_sent', '{"demo_link":"https://demo.test/b"}'), '55000', 'The caller has changed this lead'), '');
   r := pg_temp.s(e102, 'demo_sent', '{"demo_link":"https://demo.test/b"}');
   l := r->'data'->'lead';
   perform pg_temp.rec('Admin: Demo sent on a caller''s lead works and isn''t a dial',

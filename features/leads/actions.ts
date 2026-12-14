@@ -377,9 +377,10 @@ function statusErrorMessage(error: { code?: string; message: string }): string {
     case "P0002":
       return "This lead no longer exists."
     case "55000":
-      return error.message.includes("pending transfer")
-        ? "This lead is in a pending transfer."
-        : "This lead is sold and can't be changed."
+      if (error.message.includes("pending transfer")) return "This lead is in a pending transfer."
+      // The admin's pick on a caller's lead that has left the queue.
+      if (error.message.includes("caller has changed")) return "The caller has changed this lead."
+      return "This lead is sold and can't be changed."
     // The function words these itself ("Pick a callback time in the future").
     case "22023":
       return error.message
@@ -429,6 +430,7 @@ const UNDO_REFUSED: Record<string, string> = {
   undo_superseded: "Can't undo: this lead was changed again.",
   undo_locked: "Can't undo: this lead is in a pending transfer.",
   undo_lead_gone: "Can't undo: this lead was deleted.",
+  undo_sold: "Can't undo a sale here. Cancel it on the Sales page.",
   undo_not_found: "Nothing to undo. It may be undone already.",
 }
 

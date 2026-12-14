@@ -41,16 +41,26 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 
 CallScan is an internal cold-calling CRM with an AI website audit (Next.js 16 + Supabase + shadcn/ui, deployed on Vercel). These rules apply to every session.
 
-## 1. Read before doing anything
+## 1. What to read depends on your job
 
-1. [docs/PRD.md](docs/PRD.md): what to build. Its **§17 Build plan & status** checklist shows what's already built and what's left. Work on the first unfinished milestone unless the user says otherwise.
-2. [docs/Tech.md](docs/Tech.md): architecture, stack, folder structure, conventions, env vars.
-3. [docs/DB.md](docs/DB.md): schema, RLS, RPC functions, migration log.
-4. [docs/requirements-qa.md](docs/requirements-qa.md): background only (the owner's Q&A that led to the PRD).
+Docs:
 
-Order of authority when sources disagree: **PRD > requirements-qa > the original concept doc**. If something is listed under PRD §16 _Open questions_, or isn't covered at all, ask the user instead of guessing.
+- [docs/PRD.md](docs/PRD.md): what to build. §16 Open questions, §17 Build plan & status.
+- [docs/Tech.md](docs/Tech.md): architecture, stack, folder structure, conventions, env vars.
+- [docs/DB.md](docs/DB.md): schema, RLS, RPC functions, migration log.
+- [docs/requirements-qa.md](docs/requirements-qa.md): background Q&A behind the PRD.
+
+**Planning a milestone:** read PRD.md, Tech.md and DB.md in full. Check requirements-qa.md only if the PRD is unclear. Unless the user says otherwise, plan the first unfinished milestone in PRD §17. Write each task so it can be built without these docs: include the relevant requirements, tables, RLS rules, conventions, files to touch and how to verify it.
+
+**Executing a task:** read only your task and the code it needs. Do not read the docs above by default. If something is missing or unclear, search the relevant doc and read only that section. If the task you were asked to do is not clear, ask.
+
+**Anything else (bug fix, small change, review):** start from the code. Open only the doc sections the work touches.
+
+Order of authority when sources disagree: **PRD > requirements-qa > the original concept doc**. If something is listed under PRD §16, or isn't covered at all, ask the user instead of guessing.
 
 ## 2. Keep the docs current (part of "done")
+
+Find and edit only the affected section; don't read the whole file.
 
 - Tick finished items in PRD §17 (`- [x]`). If the build deviates from the PRD, note it next to the item.
 - Every migration: add a row to the DB.md **Migration log** and update the affected DB.md sections.

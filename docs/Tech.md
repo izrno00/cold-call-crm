@@ -63,7 +63,7 @@ app/
     reset-password/  onboarding/   # need a session (from an email link); onboarding = invite landing
   auth/
     confirm/route.ts         # email links: verifyOtp(token_hash, type) → session → destination by type
-    signout/route.ts         # clears a session whose account was deleted/deactivated
+    signout/route.ts         # clears a session whose account was deleted or deactivated (?reason=deactivated → the login page says so)
   (app)/                     # signed-in shell: sidebar + header (bell, user menu)
     layout.tsx               # also mounts <FlashToast> (?toast= messages after redirects)
     dashboard/
@@ -80,12 +80,17 @@ app/
     cron/morning-email/route.ts
 components/
   ui/                        # shadcn-generated — do not hand-edit
-  app-shell/                 # sidebar (nav-main, nav-admin, nav-items), header, theme toggle, bell, user menu
+  app-shell/                 # sidebar (nav-main, nav-admin, nav-items, use-waiting-count for Queue's number), header, theme toggle, bell, user menu
   theme-provider.tsx  brand.tsx  page-header.tsx  coming-soon.tsx
   password-input.tsx         # Input group with show/hide toggle
   flash-toast.tsx            # ?toast=<key> → Sonner toast, then removes the param
   status-badge.tsx  website-badge.tsx   # badges on the --status-* / --site-* tokens
   lead-website-badges.tsx  no-data.tsx  # a lead's website badges (kind + Booking, linked); muted "No data"
+  date-picker.tsx            # a button with a calendar for a plain day (`2026-12-14`), with the first and last day that can be picked
+  page-links.tsx             # "51–100 of 143" and the page links, for any paged list
+  figure-card.tsx  money-card.tsx   # one figure with its name, for the totals at the top of a page; MoneyCard is the same for a sum of money
+  month-select.tsx           # the month Select of the Sales and Users pages (`allTime` adds "All time")
+  panel-scrim.tsx            # dims a side panel under a pop-up opened from it
   responsive-dialog.tsx      # pop-up: a Dialog from `md` up, a bottom Sheet on phones (use DialogFooter for its buttons)
   ...                        # other shared composed components
 hooks/
@@ -95,7 +100,7 @@ hooks/
   use-refresh-on-return.ts   # useRefreshOnReturn(): reloads the page's data on return from another page, or from another browser tab (at most every 30 s)
   use-transient-open.ts      # useTransientOpen / useTransientState: dialog and menu state that resets when Next hides the page
 features/
-  <module>/                  # auth, invites, settings, lists, leads, import, dashboard, admin, transfers, notifications, audits, payments
+  <module>/                  # auth, invites, settings, lists, leads, import, dashboard, sales, admin, transfers, notifications, audits, payments
     actions.ts               # 'use server' Server Actions (zod-validated)
     queries.ts               # server-only reads (RLS client)
     schemas.ts               # zod schemas shared by forms + actions
@@ -104,8 +109,9 @@ lib/
   auth.ts                    # DAL: getSessionUser(), getCurrentUser() (+ onboarding gate), requireAdmin(), displayName()
   action-result.ts           # ActionResult<T> = { ok: true, data } | { ok: false, error, field? }
   app-url.ts                 # appUrl(), authConfirmUrl() (server-only)
-  auth-errors.ts             # Supabase Auth error code → plain message (tested)
+  auth-errors.ts             # Supabase Auth error code → plain message, and the deactivated-account message (tested)
   safe-next-path.ts  username.ts  timezones.ts  relative-time.ts   # pure, tested
+  money.ts  money-input.ts  months.ts   # pure, tested: formatMoney(); an amount as typed ↔ a number (M5); months `2026-12` for pages with a month filter (M5)
   status.ts                  # lead status / website kind labels, admin-only and positive-answer sets
   supabase/
     env.ts                   # NEXT_PUBLIC_* Supabase URL + publishable key
@@ -127,10 +133,16 @@ lib/
                              #   several lists), export file name + Content-Disposition (RFC 5987 UTF-8 name with an ASCII fallback)
     numbers.ts               #   decimal-comma parse/format
   website/                   # hosts.ts (extendable lists), normalize.ts (cleanUrl, normalizeDomain), classify.ts (pure, tested)
-  leads/                     # pure, tested (M3): view.ts (lead table URL state, paging with `shift`), rows.ts (merging server rows with rows changed in the view),
+  admin/                     # pure, tested (M5): queue.ts (the queue's tabs, limit and order, and saved changes laid over the server's rows),
+                             #   follow-up-groups.ts (the team's open follow-ups by owner, with each owner's own calendar),
+                             #   users.ts (the Users pages' month and page in the URL, without the defaults; Lost reasons as labelled rows; the open deals of the Deactivate pop-up; the audit limit as typed)
+  leads/                     # pure, tested (M3): contact-link.ts (demo contact → mailto / WhatsApp / profile link), view.ts (lead table URL state, paging with `shift`), rows.ts (merging server rows with rows changed in the view),
                              #   form.ts (Add/Edit lead form ↔ columns on top of mapRow, contact-field cleaning), status-details.ts (which status fields the expanded view shows),
                              #   status-pick.ts (a status pick → `set_lead_status` details, demo-contact defaults, price and demo-link parsing, the optimistic row patch of a quick pick),
                              #   reminder.ts (the callback or follow-up line under the status badge: upcoming, due, overdue)
+  sales/                     # pure, tested (M5): view.ts (the Sales page's month and page in the URL, without the defaults)
+  payments/                  # pure, tested (M5): view.ts (the caller's Payments page: the page of each table in the URL), totals.ts (adding up commissions, in cents)
+  paging.ts                  # parsePage() and pagesFor(): the page number from the URL and the number of pages
   dashboard/                 # pure, tested (M4): period.ts (this month or week so far and the same days of the previous one, from the rows of `dashboard_daily`, the
                              #   comparison text and the graph's points), view.ts (Me / Team and the graph's metric and period in the URL, without the defaults),
                              #   sections.ts (which work list a lead belongs to, the held leads, merging server leads with the user's own changes)
@@ -181,13 +193,28 @@ Conventions:
 - **One lead can be on two pages** (its list, and `/lists?q=…`), and Next keeps both mounted. A lead view reloads its rows when the user comes back to it, and a status saved or undone from a hidden view refreshes the page on screen (`hooks/use-page-hidden.ts`).
 - **The current time is never read during render.** Pages pass `serverNow()` to `LeadsView`, and rows read the ticking time from `LeadDisplayContext` (with the timezone, and whether to name each lead's list).
 - **The database decides what "today" is on the dashboard.** `dashboard_daily` returns one row per day up to today in the user's timezone, and `lib/dashboard/period.ts` works out the totals and comparisons from those rows, never from the clock. The cards and the graph share one request through `getDashboardDaily` (React `cache()`).
+- **The dashboard's money comes from one function** (`dashboard_earnings`, shown by `earnings-summary.tsx`). It returns null for what a role doesn't have, so a sale amount never leaves the database for a caller.
 - **No live updates on the dashboard.** `router.refresh()` runs when the user comes back to the page or to the browser tab (`hooks/use-refresh-on-return.ts`), after every saved pick and Undo, and when the clock makes a callback overdue or starts a new day.
 - **The dashboard's choices go through one provider** (`features/dashboard/components/dashboard-view.tsx`). The graph's metric and period only change the URL (`history.replaceState`); Me / Team is a `router.replace` that loads new numbers. `replaceState` cancels a navigation that is still loading, so a metric or period picked during that time joins the navigation instead.
 - **Me / Team is decided on the server** (`parseScope`): `?scope=team` from a caller is read as `me`, and the database functions refuse it too. In Team mode only numbers and the calls' company, status, time and username reach the browser; `getRecentActivity` drops every lead that isn't the admin's own.
 - **The dashboard's leads also live in client state** (`features/dashboard/components/dashboard-lists.tsx`, rules in `lib/dashboard/sections.ts`). A lead that was just called is *held* in its list until the Undo time ends. The server's copy wins on a refresh, except for a lead that is still being saved; a held lead, or the one open in the panel, stays even if the server no longer returns it.
-- **A dialog over a panel** is rendered inside the panel's `SheetContent`, so Base UI treats it as nested and Escape closes only the dialog. Nested dialogs get no backdrop, so the panel adds its own scrim.
+- **A dialog over a panel** is rendered inside the panel's `SheetContent`, so Base UI treats it as nested and Escape closes only the dialog. Nested dialogs get no backdrop, so the panel adds its own scrim (`components/panel-scrim.tsx`).
+- **Money is written only by the sales functions** (DB.md §6), called from `features/sales/actions.ts`. The form and the action check the same zod schema (`saleFormSchema`, amounts as text), the database checks everything again, and its `22023` messages are shown on the field they name. Totals come from SQL (`sales_totals`), never from adding up the rows of a page.
+- **Payments are part of the sale.** `listSales` loads the payments of its page of sales, so the side panel has them at once and `refresh()` updates everything together. `payments-section.tsx` (paid, owed, record, edit, delete) must sit inside a side panel, because it renders its own pop-ups and scrim there.
+- **The Users pages take every figure from `admin_user_stats`** (`listUserStats`, `getUserStats` in `features/admin/queries.ts`), never from adding up rows. On a user's page only the results follow the month; the sales list is `listSales({ month: ALL_TIME }, sellerId)`. `SalesList` (`features/sales/components/sales-list.tsx`) is the table with its side panel, shared with the Sales page; its `showSeller={false}` hides the Caller column.
+- **A user's audit settings show the page's data** (`features/admin/components/audit-settings.tsx`): `useOptimistic` over the server's values, and the action calls `refresh()`, so a failed save falls back by itself. The controls stay enabled while saving, because a click on the switch right after typing a number first saves the number (blur), and a disabled switch would lose the click.
+- **Pay all owed sends the total it shows.** `pay-all-owed.tsx` adds up the sales it lists in whole cents and passes the sum as `p_expected_total`. If something changed since, the database refuses (`55000`), the action calls `refresh()`, and the open dialog shows the new sales and total with "The amount changed. Check it again."
+- **A lead in a pending transfer is read-only everywhere** (M6). `LEAD_FIELDS_SELECT` embeds the transfer's receiver, flattened to `sending_to` (`withSendingTo` in `features/leads/queries.ts`), so every lead row can show `LeadSending` ("Sending to ana"). The database refuses the changes anyway. A whole list that is being sent is found through `transfers.source_list_id` (`listSendingLists`), not through its leads.
+- **Sending goes through one dialog** (`features/transfers/components/send-leads-dialog.tsx`) for a list, a selection or one lead. It loads the receivers and `send_preview` each time it opens; its texts are built in `lib/transfers/summary.ts`.
+- **Waiting transfers are answered on the Leads page** (`features/transfers/components/transfers-section.tsx`, M6). It is the first thing in every state of the page (lists, no lists, search) and stays mounted when it is empty, because it calls `useRefreshOnReturn`. `LeadsView` therefore doesn't refresh on return in its all-lists search, or the page would load twice. The receiver's card reads only the transfer's row (`status_counts`, `lead_count`), never the leads.
+- **A transfer that ended meanwhile is a normal answer, not a crash.** On `55000` or `P0002` the action looks up what happened (`getTransferState`), returns a plain message ("ana cancelled this transfer.", `endedText`) and calls `refresh()`.
+- **The caller's Payments page never touches `sales`** (`features/payments/queries.ts`): it reads `commission_balances` and `commission_payments`, filtered by `user_id`. `getCommissionTotals(userId)` works for any user when the admin calls it. There is no database function for these totals, and PostgREST aggregates are off in this project, so it reads **all** of the user's commissions and adds them up in whole cents (`lib/payments/totals.ts`).
+- **Sidebar items that depend on the role** stream in through a gate in `app-sidebar.tsx`: the Admin group for the admin, and Payments for callers (as a child of `NavMain`, since that list is part of the static shell).
+- **Sold is a status pick with its own form.** `useStatusPicker` opens it and patches the row like any other pick, but there is no Undo: Cancel sale on `/admin/sales` is the way back. `sold-dialog.tsx` takes a small `{ id, company, agreed_price, owner }` object, and `owner: null` means the admin's own lead, without commission.
 - **Lead queries always filter by `owner_id`.** The admin's RLS policy also returns callers' leads in active statuses, so RLS alone would mix them into the admin's own lists, counts and exports.
 - **Realtime:** the notification bell and audit progress subscribe to Supabase Realtime `postgres_changes` on `notifications` and `audits`, filtered by `user_id` / `owner_id`. RLS applies to Realtime.
+- **The admin queue lays saved changes over the server's rows** (`features/admin/components/queue-view.tsx`, rule in `lib/admin/queue.ts`). A saved change covers a lead only while the server's copy is still the old one (same `status_changed_at`), so a handled lead leaves its tab at once and the newer copy takes over after `router.refresh()`. That refresh also renders the sidebar's count again (`AdminNavGate`); `use-waiting-count.ts` counts once more with the browser client on a path change or when the tab is shown again (at most every 30 s).
+- **Admin reads of callers' leads** (`features/admin/queries.ts`) select the lead fields without `lists`, which the admin can't read, and join the owner's username and timezone (`TeamLead`). `LeadInfo` (`features/admin/components/lead-info.tsx`) is the read-only view of such a lead. `useStatusPicker` and `StatusDialogs` work for both kinds of row; `callerOf` says whose lead it is, which hides the note field and adds the commission.
 - **Pagination:** server-side with `range()`. Search, filters, sort and page are kept in URL search params (`lib/leads/view.ts`), so pages can be shared and the back button works. Page links are `next/link`, so the selection and toasts survive a page change. Links to later pages carry `shift`, the number of rows that left the filter while calling, so the next page doesn't skip leads.
 
 ---
@@ -203,7 +230,7 @@ Conventions:
   4. Invitee opens the link → `/onboarding` → sets the password (`updateUser`) **then** the username (`profiles` update). In that order, so a failure never leaves someone past the onboarding gate without a password they know. The `on_profile_onboarded` trigger marks the invite accepted.
   - **Resend:** `inviteUserByEmail` again (Supabase re-sends while the user is unconfirmed) and bump `last_sent_at`. If the invitee already opened the link but didn't finish onboarding, Supabase refuses (`email_exists`), so a reset email is sent instead; `/reset-password` sends users without a username to `/onboarding`.
   - **Revoke:** `auth.admin.deleteUser(user_id)` only if the profile has no username (the cascade removes the profile), then `status = 'revoked'`.
-- **Onboarding gate** (`lib/auth.ts`): `getSessionUser()` verifies the session (`getClaims`) and loads the profile; `getCurrentUser()` adds a redirect to `/onboarding` while `username` is null. Every app page (through the header's user menu) calls `getCurrentUser()`. Only `/onboarding` and `/reset-password` use `getSessionUser()`. If the token is still valid but the profile is gone or inactive (revoked invite, later deactivation), it redirects to `/auth/signout`, a route handler that clears the cookies; otherwise the proxy would bounce `/login` back to `/dashboard` in a loop.
+- **Onboarding gate** (`lib/auth.ts`): `getSessionUser()` verifies the session (`getClaims`) and loads the profile; `getCurrentUser()` adds a redirect to `/onboarding` while `username` is null. Every app page (through the header's user menu) calls `getCurrentUser()`. Only `/onboarding` and `/reset-password` use `getSessionUser()`. If the token is still valid but the profile is gone (revoked invite) or inactive (deactivated, with `?reason=deactivated`), it redirects to `/auth/signout`, a route handler that clears the cookies; otherwise the proxy would bounce `/login` back to `/dashboard` in a loop.
 - **Password reset:** `/forgot-password` → `resetPasswordForEmail(email, { redirectTo })` on the **stateless client** (no PKCE verifier cookie, so the link works in any browser). Always reports success; only rate limits are shown. `/reset-password` → `updateUser({ password })` → `signOut({ scope: 'others' })`.
 - **Settings:** username (`profiles` update, unique violation `23505` → "That username is taken"); email change via `updateUser({ email }, { emailRedirectTo })`, confirmed by the new address only, the pending address is read from `getUser().new_email`; password change checks the current password with `signInWithPassword` on a throwaway stateless client (then ends that session), then `updateUser` + `signOut({ scope: 'others' })`. Preferences save on change; the timezone is validated against `Intl.supportedValuesOf('timeZone')` in the action and by the DB trigger.
 - **Username live check:** a debounced (400 ms) RLS-scoped select on `profiles` from the browser client (`features/auth/use-username-check.ts`). The unique index stays the real guard.
@@ -220,7 +247,9 @@ Conventions:
 - **CSV export, template and merge (M2):** `/lists/export` is a GET route handler, so the Export buttons and menu items are plain `<a href>` links (not `<Link>`) and the browser downloads the `Content-Disposition: attachment` response without leaving the page. It reads leads in pages of 1,000 (PostgREST's row cap) and only from lists the user owns; the admin's wider `leads` read policy can't leak into an export. Route handlers don't run the `(app)` layout, so the handler calls `getCurrentUser()` itself. The blank template is built in the browser (`DownloadTemplateButton`, a Blob from `blankTemplateCsv()`). Merging calls the `merge_lists` RPC through the `mergeLists` action.
 - **CSV import (M2):** the file is parsed in the browser (`lib/csv`); the preview's team-wide duplicate check calls the `checkDuplicates` action (`find_duplicates` RPC). `importLeads` maps every row again with `mapRow`, repeats the duplicate check and applies the user's ticks with `resolveImport` (`lib/csv/import-plan.ts`), then calls `import_leads` and `redirect()`s to `/lists/[id]?import=<id>`. Skipped rows are loaded on demand by `loadSkippedRows` when the sheet opens.
 - **Dev logging:** `next.config.ts` sets `logging.serverFunctions: false`. By default `next dev` prints every Server Action call **with its arguments**, which would put passwords and invite emails in the terminal. Keep it off.
-- **Deactivation (M5 task 8, planned):** the `deactivate_user` RPC handles DB state (moving or deleting leads, `is_active=false`; M6 adds cancelling transfers). The Server Action then bans the auth user (`auth.admin.updateUserById(id, { ban_duration: '876000h' })`), so existing sessions can't refresh; if the ban fails, `is_active` still keeps the user out. Reactivating lifts the ban (`'none'`) first, then calls `reactivate_user`. An open session ends at the next page load: `getSessionUser()` sends an inactive profile to `/auth/signout`, and the login page says the account was deactivated.
+- **Deactivation** (`features/admin/actions.ts`, M5): `deactivateUser` calls the `deactivate_user` RPC (leads moved or deleted, `is_active = false`; pending transfers both ways cancelled, M6), then bans the auth user with the service-role client (`updateUserById(id, { ban_duration: '876000h' })`). If only the ban fails, the user is still kept out by `is_active`, and the page offers to try it again (`blockLogin`). `reactivateUser` lifts the ban (`'none'`) first, then calls `reactivate_user`.
+  - **A deactivated user is told so** ("This account has been deactivated…", `ACCOUNT_DEACTIVATED`) in every way in: `signIn` for `user_banned`, and for a sign-in that works while the profile is inactive (it is signed out again); an open session at its next page load or action (`getSessionUser()` → `/auth/signout?reason=deactivated` → `/login?error=deactivated`); a session whose token has expired, which the ban stops from refreshing (`proxy.ts`); and an email link (`/auth/confirm`).
+  - Until its access token expires (an hour at most), an open session can still call the Supabase API directly. RLS then shows it only its own rows, the leads are already gone, and every RPC that checks `is_active` refuses.
 - **Auth emails** use Supabase's built-in mailer until M7, which only delivers to members of the Supabase organization (about 2 emails an hour). M7 switches to **Resend SMTP** (Supabase Auth → SMTP).
 
 ---

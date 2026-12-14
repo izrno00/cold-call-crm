@@ -43,9 +43,10 @@ export const getSessionUser = cache(async (): Promise<SessionUser> => {
     .maybeSingle()
 
   // The token is still valid but the account is gone (revoked invite) or
-  // inactive. Clear the session in a route handler (pages can't write
+  // deactivated. Clear the session in a route handler (pages can't write
   // cookies), otherwise proxy.ts would bounce /login back to /dashboard.
-  if (!profile || !profile.is_active) redirect("/auth/signout")
+  if (!profile) redirect("/auth/signout")
+  if (!profile.is_active) redirect("/auth/signout?reason=deactivated")
 
   return {
     id: claims.sub,

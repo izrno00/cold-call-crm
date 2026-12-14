@@ -6,6 +6,7 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/componen
 import { useLeadDisplay } from "@/features/leads/components/lead-display-context"
 import { isInteractiveTarget, ResponsivePhone } from "@/features/leads/components/lead-fields"
 import { LeadReminder } from "@/features/leads/components/lead-reminder"
+import { LeadSending } from "@/features/leads/components/lead-sending"
 import { StatusMenu } from "@/features/leads/components/status-menu"
 import type { LeadRow } from "@/features/leads/queries"
 import type { SectionId } from "@/lib/dashboard/sections"
@@ -129,6 +130,7 @@ function ReminderItem({ lead, onOpen }: { lead: LeadRow; onOpen: () => void }) {
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <StatusMenu lead={lead} />
+        <LeadSending lead={lead} />
         <ReminderTime lead={lead} />
       </div>
     </li>

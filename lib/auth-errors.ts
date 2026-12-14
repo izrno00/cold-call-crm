@@ -1,3 +1,12 @@
+/**
+ * For a sign-in to a deactivated account (PRD §5). The one message that does
+ * say something about an account, because the owner asked for it.
+ */
+export const ACCOUNT_DEACTIVATED = "This account has been deactivated. Contact your admin."
+
+/** Where a session of a deactivated account ends up: the login form shows the message. */
+export const DEACTIVATED_LOGIN_PATH = "/login?error=deactivated"
+
 /** Plain-language messages for Supabase Auth error codes we expect to hit. */
 const MESSAGES: Record<string, string> = {
   weak_password: "Choose a stronger password (at least 8 characters).",

@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 
+import { PanelScrim } from "@/components/panel-scrim"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { LeadDetails } from "@/features/leads/components/lead-details"
 import { LeadDisplayContext } from "@/features/leads/components/lead-display-context"
 import { LeadStatusContext } from "@/features/leads/components/lead-status-context"
-import { StatusDialog } from "@/features/leads/components/status-dialog"
+import { StatusDialogs } from "@/features/leads/components/status-dialogs"
 import { useLeadEdits } from "@/features/leads/components/use-lead-edits"
 import { UNDO_TOAST_MS, useStatusPicker } from "@/features/leads/components/use-status-picker"
 import type { LeadRow } from "@/features/leads/queries"
@@ -65,7 +66,7 @@ export function DashboardLists({
   timezone: string
   /** The time of the request (`lib/server-now.ts`). */
   serverNow: number
-  /** The admin can also set Demo sent. Every lead here is their own. */
+  /** The admin can also set Demo sent and Sold. Every lead here is their own. */
   isAdmin: boolean
 }) {
   const router = useRouter()
@@ -182,19 +183,11 @@ export function DashboardLists({
 
   const panelOpen = panel?.open ?? false
   const popupBusy = picker.popup ? saving.has(picker.popup.lead.id) : false
-  const statusDialog = (
-    <StatusDialog
-      popup={picker.popup}
-      timezone={timezone}
-      busy={popupBusy}
-      onClose={picker.closePopup}
-      onSubmit={picker.submitPopup}
-    />
-  )
+  const statusDialogs = <StatusDialogs picker={picker} timezone={timezone} />
 
   return (
     <LeadDisplayContext value={{ now, timezone, showList: true }}>
-      <LeadStatusContext value={{ pick: picker.pick, saving, canSendDemo: isAdmin }}>
+      <LeadStatusContext value={{ pick: picker.pick, saving, isAdmin }}>
         <div className={cn(GRID, sections.overdue.length === 0 && "xl:grid-cols-3")}>
           {sections.overdue.length > 0 && section("overdue")}
           {section("today")}
@@ -229,18 +222,11 @@ export function DashboardLists({
           )}
         >
           {panelOpen && picker.popup?.open && (
-            // Base UI gives a nested dialog no backdrop, so the panel under the
-            // pop-up would stay bright and clickable. Same look as the overlays
-            // in components/ui.
-            <div
-              aria-hidden
-              className="fixed inset-0 z-10 animate-in bg-black/30 fade-in-0"
-              onClick={() => !popupBusy && picker.closePopup()}
-            />
+            <PanelScrim onClick={() => !popupBusy && picker.closePopup()} />
           )}
-          {panelOpen && statusDialog}
+          {panelOpen && statusDialogs}
         </DashboardPanel>
-        {!panelOpen && statusDialog}
+        {!panelOpen && statusDialogs}
       </LeadStatusContext>
     </LeadDisplayContext>
   )

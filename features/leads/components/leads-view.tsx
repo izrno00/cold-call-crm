@@ -16,6 +16,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { SendLeadsDialog, type LeadsToSend } from "@/features/transfers/components/send-leads-dialog"
 import { useNow } from "@/hooks/use-now"
 import { usePageHidden } from "@/hooks/use-page-hidden"
 import { useTransientState } from "@/hooks/use-transient-open"
@@ -44,7 +45,7 @@ import { LeadStatusContext } from "./lead-status-context"
 import { LeadsDataTable } from "./leads-data-table"
 import { LeadsPagination } from "./leads-pagination"
 import { LeadsToolbar } from "./leads-toolbar"
-import { StatusDialog } from "./status-dialog"
+import { StatusDialogs } from "./status-dialogs"
 import { useLeadEdits } from "./use-lead-edits"
 import { useStatusPicker } from "./use-status-picker"
 
@@ -88,7 +89,7 @@ export function LeadsView({
   timezone: string
   /** The time of the request (`lib/server-now.ts`). */
   serverNow: number
-  /** The admin can also set Demo sent. Every lead here is their own. */
+  /** The admin can also set Demo sent and Sold. Every lead here is their own. */
   isAdmin: boolean
   /** Shown when there are no leads at all (the Import and Add lead buttons). */
   emptyAction?: React.ReactNode
@@ -113,6 +114,7 @@ export function LeadsView({
   // Dialogs close when the page is hidden (guides/preserving-ui-state.md).
   const [editing, setEditing] = useTransientState<LeadRow | null>(null)
   const [deleting, setDeleting] = useTransientState<readonly LeadToDelete[] | null>(null)
+  const [sending, setSending] = useTransientState<LeadsToSend | null>(null)
 
   // New rows from the server: another view starts over, the same one is merged.
   if (source.rows !== serverRows || source.search !== search) {
@@ -215,8 +217,11 @@ export function LeadsView({
   }
 
   // The same lead can be on two pages (its list, and the search over all
-  // lists), so reload the rows when the user comes back to this one.
-  const hiddenRef = usePageHidden(() => router.refresh())
+  // lists), so reload the rows when the user comes back to this one. The Leads
+  // page already reloads itself (`TransfersSection`).
+  const hiddenRef = usePageHidden(() => {
+    if (!allLists) router.refresh()
+  })
 
   const getRow = (id: string) => rowsRef.current.find((row) => row.id === id)
   const { saveNotes, saveContact } = useLeadEdits({ getRow, patchLead })
@@ -239,6 +244,12 @@ export function LeadsView({
 
   function deleteSelected() {
     setDeleting([...selected].map(([id, status]) => ({ id, status })))
+  }
+
+  /** The reload after sending brings the rows back locked. */
+  function handleSent(sent: LeadsToSend) {
+    // One lead from its ⋯ menu has a name, and leaves the selection alone.
+    if (sent.name === undefined) setSelection({ filter, leads: new Map() })
   }
 
   function renderDetails(lead: LeadRow) {
@@ -270,7 +281,7 @@ export function LeadsView({
   return (
     <LeadDisplayContext value={{ now, timezone, showList: allLists }}>
       <LeadStatusContext
-        value={{ pick: picker.pick, saving: picker.saving, canSendDemo: isAdmin }}
+        value={{ pick: picker.pick, saving: picker.saving, isAdmin }}
       >
         <div className="flex flex-col gap-4">
           <LeadsToolbar
@@ -288,6 +299,7 @@ export function LeadsView({
               wholePageSelected={wholePageSelected}
               selectingAll={selectingAll}
               onSelectAll={selectAllMatching}
+              onSend={() => setSending({ leadIds: [...selected.keys()] })}
               onDelete={deleteSelected}
               onClear={() => setSelection({ filter, leads: new Map() })}
             />
@@ -329,6 +341,7 @@ export function LeadsView({
                     onSortChange={(sort, dir) => change({ sort, dir })}
                     onExpandedChange={setExpandedId}
                     onEdit={setEditing}
+                    onSend={(lead) => setSending({ leadIds: [lead.id], name: lead.company })}
                     onDelete={(lead) => setDeleting([{ id: lead.id, status: lead.status }])}
                     renderDetails={renderDetails}
                   />
@@ -354,6 +367,7 @@ export function LeadsView({
                           setExpandedId(openId === lead.id ? null : lead.id)
                         }
                         onEdit={() => setEditing(lead)}
+                        onSend={() => setSending({ leadIds: [lead.id], name: lead.company })}
                         onDelete={() => setDeleting([{ id: lead.id, status: lead.status }])}
                       />
                     ))}
@@ -386,13 +400,12 @@ export function LeadsView({
             onOpenChange={(open) => !open && setDeleting(null)}
             onDeleted={handleDeleted}
           />
-          <StatusDialog
-            popup={picker.popup}
-            timezone={timezone}
-            busy={picker.popup ? picker.saving.has(picker.popup.lead.id) : false}
-            onClose={picker.closePopup}
-            onSubmit={picker.submitPopup}
+          <SendLeadsDialog
+            leads={sending}
+            onOpenChange={(open) => !open && setSending(null)}
+            onSent={handleSent}
           />
+          <StatusDialogs picker={picker} timezone={timezone} />
         </div>
       </LeadStatusContext>
     </LeadDisplayContext>

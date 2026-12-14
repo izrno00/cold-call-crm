@@ -14,11 +14,12 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getWaitingCount } from "@/features/admin/queries"
 import { getCurrentUser } from "@/lib/auth"
 
 import { NavAdmin } from "./nav-admin"
 import { MAIN_NAV } from "./nav-items"
-import { NavMain } from "./nav-main"
+import { NavMain, NavPayments } from "./nav-main"
 
 export function AppSidebar() {
   return (
@@ -40,7 +41,13 @@ export function AppSidebar() {
         {/* NavMain reads the pathname, which isn't known when the shell is
             prerendered for a dynamic route like /lists/[listId]. */}
         <Suspense fallback={<NavMainSkeleton />}>
-          <NavMain />
+          <NavMain>
+            {/* Streams in like the admin section, so the admin never sees it
+                appear and disappear. */}
+            <Suspense>
+              <PaymentsNavGate />
+            </Suspense>
+          </NavMain>
         </Suspense>
         {/* Role check reads the session, so it streams in. No fallback:
             callers never see an admin section appear and disappear. */}
@@ -53,10 +60,16 @@ export function AppSidebar() {
   )
 }
 
+async function PaymentsNavGate() {
+  const user = await getCurrentUser()
+  if (user.role === "admin") return null
+  return <NavPayments />
+}
+
 async function AdminNavGate() {
   const user = await getCurrentUser()
   if (user.role !== "admin") return null
-  return <NavAdmin />
+  return <NavAdmin waiting={{ count: await getWaitingCount() }} />
 }
 
 function NavMainSkeleton() {

@@ -159,13 +159,14 @@ Owner decisions, 2026-12-11:
   - **Invites always create callers.** Making someone an admin is a manual SQL step (DB.md §8).
   - Anyone signed in without a username is always sent to the onboarding page.
 - **Login** with email and password. **Password reset** by email. No Google or other social login.
-  - Errors never reveal whether an email has an account: login says "Wrong email or password", and "Forgot password" always says "If an account exists for that email, we sent a reset link".
+  - Errors never reveal whether an email has an account: login says "Wrong email or password", and "Forgot password" always says "If an account exists for that email, we sent a reset link". One exception: a **deactivated** account's message (below) shows with any password, because Supabase checks the block before the password. Accepted, so that the user knows whom to contact.
 - **Passwords:** at least 8 characters, no other rules, with a show/hide toggle. Changing the password in Settings asks for the current one and signs out other devices; so does setting a new one from a reset link.
 - **Email change** is confirmed by the **new address only**. The old email keeps working until the link is opened.
 - After login the user lands on the **Dashboard**.
 - **Usernames** are unique (case-insensitive) and can be changed in Settings. Users find each other by username when sending leads.
 - **Deactivation** (admin, from the Users page):
-  - The admin chooses whether the user's leads are **moved to the admin** (into new lists named "[username] – [list name]") or **deleted**.
+  - The admin chooses whether the user's leads are **moved to the admin** (the lists keep their leads and import records, and are renamed "[username] – [list name]") or **deleted** (with the import records). Deleting asks for the username.
+  - Moved follow-ups keep their due day, in the admin's timezone.
   - The user can no longer log in.
   - Their dials, sales and payment history **stay** in the admin stats, marked "inactive".
   - **Unpaid commission stays owed**, and the admin can still record payments against it.
@@ -199,7 +200,7 @@ From top to bottom:
 
 The first three cards also show, in small text, the comparison with the same day of last month ("12 more than by this day last month").
 
-Under the cards, a small **earnings summary** (details confirmed 2026-12-13). It comes with M5; until then the Sales card and the Sales graph show 0.
+Under the cards, a small **earnings summary** (details confirmed 2026-12-13). Earned and revenue go by the sale date, paid by the payment date.
 - **Callers:** commission **earned this month**, **paid this month** and **owed in total**, linking to Payments.
 - **Admin:** **revenue this month** (follows the Me / Team switch) and the **commission owed to the team** (the same in both), linking to Sales.
 
@@ -342,13 +343,18 @@ Each lead's `website` value (and the booking column) is classified when it's imp
 
 ## 8. Sending leads
 
-- A user can send **a whole list**, **selected leads** or **a single lead** to another user, chosen by username, with an **optional note**.
-- Sending **moves** the leads: their status, notes, contact details and audit all go with them. The sender doesn't keep a copy and can't see what happens to them afterwards.
-- While the transfer is **pending**, the leads stay in the sender's list, locked and marked "Sending to [username]…". The sender can cancel the transfer.
-- The recipient sees the pending transfer at the top of their Lists page, with the sender, the lead count and the note:
-  - **Accept**: a **new list** is created for the recipient. It has the original list's name (or "Leads from [username]" for a partial send) and the muted label "Sent by [username]", and the leads move into it.
-  - **Decline**: the leads are unlocked and stay with the sender. The sender gets a notification.
-- After the move, the **recipient owns the leads**: future dials are theirs, and any sale is credited to them for commission. Past dials stay with the sender.
+Details below were confirmed by the owner on 2026-12-13 (M6 Q&A).
+
+- A user can send **a whole list**, **selected leads** or **a single lead** to another user, with an **optional note**. Anyone can send to any active user, picked from a searchable list of usernames. There is no admin page of all transfers.
+- Sending **moves** the leads: their status, notes, contact details, call count, last outcome, callback, follow-up and audit all go with them. The sender doesn't keep a copy and can't see what happens to them afterwards.
+- **Sold leads can't be sent.** They are left out and stay with the sender, and so are leads that are already being sent. The send dialog says how many.
+- **Open deals** (Demo awaiting, Demo sent, Pending payment) can be sent. The dialog warns with their counts and says who gets the commission if they sell. It also warns about callbacks and follow-ups that are due today or overdue.
+- While the transfer is **pending**, the leads stay in the sender's list, locked and marked "Sending to [username]", also in the sender's reminders and the admin's queue. There is no time limit. The sender can cancel the transfer at any moment.
+- The recipient sees the pending transfer at the top of their Leads page: the sender, the list name, the note, the number of leads and a count per status. Company names and phone numbers show only after accepting. Lists from the admin have to be accepted too.
+  - **Accept**: a whole list becomes a **new list** with the original name, the muted label "Sent by [username]" and the note. For selected leads or a single lead, the recipient chooses between a new list "Leads from [username]" (default) and one of their own lists, which gets no label or note. Someone without any lists isn't asked. Accepting is final; the recipient can send the leads back.
+  - **Decline**: the leads are unlocked and stay with the sender. The sender gets a notification (from M7).
+- **The sender's old list:** after a whole list is accepted, the old list is deleted if it's empty, and its import history (skipped rows) moves to the recipient. If leads are left in it (sold ones, or ones added while it was waiting), it stays with its import history. After sending selected leads the list always stays.
+- After the move, the **recipient owns the leads**: future dials are theirs, and any sale is credited to them for commission. Past dials stay with the sender. A follow-up keeps its day if the two users have different timezones.
 - The admin uses this to hand out imported lists to callers.
 
 ---
@@ -367,9 +373,9 @@ A table of all users (active and inactive), **filterable by month** (default: th
 | Sales | Sold in the selected month |
 | Commission | Earned in the selected month; paid and owed are all-time totals. Empty for the admin. |
 | Open follow-ups | Follow-ups due or overdue now |
-| Lost reasons | A breakdown of the month's Lost reasons, from the user's own calls |
+| Lost reasons | The month's total, with the breakdown by reason in a pop-up, from the user's own calls. Lost without a reason counts as "No reason". |
 
-Clicking a user opens a detail view: the same stats, the list of their follow-ups (lead, demo sent date, due date), their sales and commission records, and their settings (**audits per day**, **ranking check allowed**). It is its own page. Actions: **Pay all owed** ([§9.5](#95-sold-and-commission)), **Deactivate** and **Reactivate** (see [§5](#5-accounts-and-authentication)).
+The months offered start at the team's first call or sale. Clicking a user opens a detail view: the same stats (they follow the month; the sales list below them shows every sale), the list of their follow-ups (lead, demo sent date, due date), their sales and commission records, and their settings (**audits per day**, **ranking check allowed**). It is its own page. Actions: **Pay all owed** ([§9.5](#95-sold-and-commission)), **Deactivate** and **Reactivate** (see [§5](#5-accounts-and-authentication)).
 
 ### 9.2 Invites
 
@@ -377,7 +383,7 @@ Enter an email to send an invite. Lists pending, accepted and revoked invites (p
 
 ### 9.3 Follow-ups overview
 
-The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag ([§4.4](#44-follow-ups)): overdue first, then due, then upcoming. Callers' leads are **read-only** here; opening one shows its contact details, demo link and notes. Built in M5.
+The admin sees all follow-ups (their own and every caller's), grouped by user, with the due date and an overdue flag ([§4.4](#44-follow-ups)): overdue first, then due, then upcoming. The admin's own group comes first, then the callers by username. All leads are **read-only** here; opening one shows its contact details, demo link and notes, and the admin's own leads link to their list. Built in M5.
 
 ### 9.4 Admin queue
 
@@ -387,7 +393,9 @@ Actions:
 - **Mark Demo sent**: requires the **demo link** and takes an optional note. It sets `demo_sent_at` to now and schedules the follow-up for 2 days later. The caller gets a notification.
   In the Demo sent tab the same action sends the link again.
 - **Mark Sold**: opens the Sold form ([§9.5](#95-sold-and-commission)).
-- **Mark Lost**: with the optional reason. It isn't a dial and doesn't count in anyone's Lost reasons.
+- **Mark Lost**: with the optional reason. On a caller's lead it isn't a dial and doesn't count in anyone's Lost reasons. On the admin's own lead it is a dial, as everywhere else.
+
+A lead leaves its tab as soon as it is handled, and Undo (10 seconds, not for Sold) brings it back. If the caller has changed the lead in the meantime, the action is refused with "The caller has changed this lead." The audit on each entry comes with M8. Each tab shows at most the 200 leads that have waited the longest.
 
 ### 9.5 Sold and commission
 
@@ -407,8 +415,9 @@ Actions:
 
 ### 9.6 Audit controls per user
 
-- **Audits per day**: a number the admin sets per user (default 10). Further audits are blocked until the next day (Zagreb time).
+- **Audits per day**: a whole number from 0 to 1000 that the admin sets per user (default 10; 0 means no audits). Further audits are blocked until the next day (Zagreb time).
 - **Ranking check allowed**: on or off per user (default off for callers).
+- Both are on the user's page, also on the admin's own, and save on change. They can't be changed for an inactive user. They are stored since M5 and take effect with the audits (M8) and the ranking check (M9).
 
 ---
 
@@ -589,25 +598,27 @@ Detailed plan: [tasks/M3-leads-statuses-calls.md](../tasks/M3-leads-statuses-cal
 
 ### M4: Dashboard
 Detailed plan: [tasks/M4-dashboard.md](../tasks/M4-dashboard.md) (4 tasks, one session each, one per item below). The earnings summary **moved to M5** (owner, 2026-12-12), since it needs the commission tables.
-- [x] Stat cards (incl. the red tint on Call later today) (M4 task 1). Sales shows 0 until M5.
+- [x] Stat cards (incl. the red tint on Call later today) (M4 task 1). Sales showed 0 until M5 task 5.
 - [x] Comparison graph (metric/period selectors, cumulative, faded remainder) (M4 task 2). The dashboard content is now in a centred, limited-width column (owner, 2026-12-13).
 - [x] Overdue callbacks, Call later today, follow-ups due, Recent activity, lead side panel (M4 task 3). Each list loads at most 200 leads.
 - [x] Admin Me / Team switch (M4 task 4). Milestone walk-through done as the admin and as a caller (2026-12-13).
 
 ### M5: Admin
 Detailed plan: [tasks/M5-admin.md](../tasks/M5-admin.md) (8 tasks, one session each). The plan's order is different from this list, because most items need the sales tables: sales, payments, queue, follow-ups, dashboard, users, audit settings, deactivation.
-- [ ] Users page with month filter and user detail
-- [ ] Deactivate user (move or delete leads, ban login) and Reactivate; a deactivated user's login shows "This account has been deactivated. Contact your admin." (moved from M1)
-- [ ] Admin queue (Demo awaiting / Pending payment / Demo sent) with Demo sent, Sold and Lost actions, and a count in the sidebar
-- [ ] Admin Follow-ups page (§9.3): all follow-ups grouped by user, with due date and overdue flag
-- [ ] Sold form, commission, payments (partial), Admin Sales page, cancel sale, Pay all owed
-- [ ] Caller Payments page
-- [ ] Dashboard: real sales numbers (fill `sales` in `dashboard_daily`) and the earnings summary (moved from M4)
-- [ ] Per-user audit limit and ranking permission
+- [x] Users page with month filter and user detail (M5 task 6)
+- [x] Deactivate user (move or delete leads, ban login) and Reactivate; a deactivated user's login shows "This account has been deactivated. Contact your admin." (moved from M1) (M5 task 8)
+- [x] Admin queue (Demo awaiting / Pending payment / Demo sent) with Demo sent, Sold and Lost actions, and a count in the sidebar (M5 task 3). The audit on each entry comes with M8
+- [x] Admin Follow-ups page (§9.3): all follow-ups grouped by user, with due date and overdue flag (M5 task 4)
+- [x] Sold form, commission, payments (partial), Admin Sales page, cancel sale (M5 tasks 1 and 2; the Sold form on callers' leads came with the queue, task 3)
+- [x] Pay all owed, on the user's page (M5 task 6; split from the item above)
+- [x] Caller Payments page (M5 task 2)
+- [x] Dashboard: real sales numbers (`sales` in `dashboard_daily`) and the earnings summary (moved from M4) (M5 task 5)
+- [x] Per-user audit limit and ranking permission, on the user's page (M5 task 7). They take effect with the audits in M8 and M9
 
 ### M6: Sending leads
-- [ ] Send whole list / selected / single lead with a note
-- [ ] Pending transfers: accept, decline, cancel; "Sent by" label
+Detailed plan: [tasks/M6-sending-leads.md](../tasks/M6-sending-leads.md) (2 tasks, one session each, one per item below). Notifications about transfers come with M7.
+- [x] Send whole list / selected / single lead with a note (M6 task 1)
+- [x] Pending transfers: accept, decline, cancel; "Sent by" label (M6 task 2)
 
 ### M7: Notifications and email
 - [ ] Notifications table, bell with realtime updates (incl. Demo sent, Sold and payments from M5, and new queue items for the admin)

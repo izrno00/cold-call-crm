@@ -39,14 +39,16 @@ const PRICE_STATUSES: ReadonlySet<LeadStatus> = new Set(["pending_payment", "sol
  * Which status fields the expanded view shows (PRD §7.3): only those that
  * apply to the lead's status and have a value. After a No answer the follow-up
  * is still open, so the demo stays in view for the next call (PRD §4.4).
+ * `earlierDemo` also shows a demo that was sent before the lead went back to
+ * Demo awaiting: the admin makes the next one (PRD §9.4).
  */
-export function statusDetailKeys(lead: Lead): StatusDetailKey[] {
+export function statusDetailKeys(lead: Lead, { earlierDemo = false } = {}): StatusDetailKey[] {
   const keys: StatusDetailKey[] = []
   const { status } = lead
   const followUp = lead.follow_up_at !== null
   if (status === "call_later" && lead.callback_at) keys.push("callback_at")
   if ((DEMO_STATUSES.has(status) || followUp) && lead.demo_contact) keys.push("demo_contact")
-  if (SENT_STATUSES.has(status) || followUp) {
+  if (SENT_STATUSES.has(status) || followUp || (earlierDemo && status === "demo_awaiting")) {
     if (lead.demo_link) keys.push("demo_link")
     if (lead.demo_sent_at) keys.push("demo_sent_at")
     if (lead.demo_note) keys.push("demo_note")

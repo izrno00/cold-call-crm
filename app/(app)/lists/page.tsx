@@ -10,7 +10,9 @@ import { LeadsView } from "@/features/leads/components/leads-view"
 import { queryLeads } from "@/features/leads/queries"
 import { CreateListDialog } from "@/features/lists/components/create-list-dialog"
 import { ListsTable } from "@/features/lists/components/lists-table"
-import { listLists } from "@/features/lists/queries"
+import { listLists, type ListSummary } from "@/features/lists/queries"
+import { TransfersSection } from "@/features/transfers/components/transfers-section"
+import { listPendingTransfers } from "@/features/transfers/queries"
 import { getCurrentUser } from "@/lib/auth"
 import {
   DEFAULT_LEAD_VIEW,
@@ -40,9 +42,18 @@ export default function ListsPage({ searchParams }: PageProps<"/lists">) {
   )
 }
 
+/** Lists that accepted leads can go into. One that is being sent is on its way out. */
+function targetLists(lists: readonly ListSummary[]) {
+  return lists.flatMap(({ id, name, leadCount, sending }) =>
+    sending ? [] : [{ id, name, leadCount }]
+  )
+}
+
 /**
- * A search box over the user's lists. With a search (`?q=`) the lists give way
- * to the matching leads of every list (PRD §7.3 "Search").
+ * The pending transfers, then a search box over the user's lists. With a search
+ * (`?q=`) the lists give way to the matching leads of every list (PRD §7.3
+ * "Search"). The transfers are always first, also for a user without lists:
+ * that is how a new caller gets their first one.
  */
 async function ListsContent({
   searchParams,
@@ -51,39 +62,60 @@ async function ListsContent({
   const user = await getCurrentUser()
 
   if (!parsed.q) {
-    const lists = await listLists()
-    if (lists.length === 0) return <ListsTable lists={lists} />
+    const [lists, transfers] = await Promise.all([
+      listLists(user.id),
+      listPendingTransfers(user.id),
+    ])
+    const now = await serverNow()
     return (
-      <LeadsView
-        basePath="/lists"
-        view={DEFAULT_LEAD_VIEW}
-        rows={[]}
-        total={0}
-        timezone={user.timezone}
-        serverNow={await serverNow()}
-        isAdmin={user.role === "admin"}
-      >
-        <ListsTable lists={lists} />
-      </LeadsView>
+      <>
+        <TransfersSection transfers={transfers} lists={targetLists(lists)} serverNow={now} />
+        {lists.length === 0 ? (
+          <ListsTable lists={lists} />
+        ) : (
+          <LeadsView
+            basePath="/lists"
+            view={DEFAULT_LEAD_VIEW}
+            rows={[]}
+            total={0}
+            timezone={user.timezone}
+            serverNow={now}
+            isAdmin={user.role === "admin"}
+          >
+            <ListsTable lists={lists} />
+          </LeadsView>
+        )}
+      </>
     )
   }
 
-  const { rows, total } = await queryLeads({ ownerId: user.id, view: parsed })
+  const [{ rows, total }, transfers] = await Promise.all([
+    queryLeads({ ownerId: user.id, view: parsed }),
+    listPendingTransfers(user.id),
+  ])
   // A page past the end (e.g. after deleting leads) goes to the last page.
   if (rows.length === 0 && parsed.page > 1) {
     const last = goToPage(parsed, pageCount(total, parsed.shift), 0)
     redirect(`/lists${leadViewSearch(last)}`)
   }
+  // Only selected leads can go into a list the user already has.
+  const lists = transfers.incoming.some((transfer) => !transfer.wholeList)
+    ? await listLists(user.id)
+    : []
+  const now = await serverNow()
   return (
-    <LeadsView
-      basePath="/lists"
-      view={parsed}
-      rows={rows}
-      total={total}
-      timezone={user.timezone}
-      serverNow={await serverNow()}
-      isAdmin={user.role === "admin"}
-    />
+    <>
+      <TransfersSection transfers={transfers} lists={targetLists(lists)} serverNow={now} />
+      <LeadsView
+        basePath="/lists"
+        view={parsed}
+        rows={rows}
+        total={total}
+        timezone={user.timezone}
+        serverNow={now}
+        isAdmin={user.role === "admin"}
+      />
+    </>
   )
 }
 

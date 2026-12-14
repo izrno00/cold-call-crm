@@ -8,9 +8,11 @@ import { createClient } from "@/lib/supabase/server"
 
 import { MAX_SELECTED_LEADS } from "./schemas"
 
-/** Everything the row and its expanded view show. */
-export const LEAD_ROW_SELECT =
-  "id, list_id, company, phone, website_kind, website_url, booking_url, type, city, country, google_url, owner_name, email, facebook_url, instagram_url, working_hours, status, callback_at, demo_channel, demo_contact, demo_link, demo_note, demo_sent_at, agreed_price, lost_reason, follow_up_at, call_count, last_call_at, last_call_status, notes, pending_transfer_id, lists(name)"
+/** Everything the row and its expanded view show, except the list's name. */
+export const LEAD_FIELDS_SELECT =
+  "id, list_id, company, phone, website_kind, website_url, booking_url, type, city, country, google_url, owner_name, email, facebook_url, instagram_url, working_hours, status, callback_at, demo_channel, demo_contact, demo_link, demo_note, demo_sent_at, agreed_price, lost_reason, follow_up_at, call_count, last_call_at, last_call_status, notes, pending_transfer_id, transfer:transfers!leads_pending_transfer_id_fkey(recipient:profiles!transfers_to_user_fkey(username))"
+
+export const LEAD_ROW_SELECT = `${LEAD_FIELDS_SELECT}, lists(name)` as const
 
 /**
  * Every lead query filters by `ownerId` itself. RLS isn't enough here: the
@@ -52,9 +54,19 @@ const SORT_COLUMN = {
   callback: "callback_at",
 } as const satisfies Record<LeadSort, string>
 
+type WithTransfer = { transfer: { recipient: { username: string | null } } | null }
+
+/** Who a lead in a pending transfer goes to: from the embedded `transfer` to `sending_to`. */
+export function withSendingTo<T extends WithTransfer>({ transfer, ...lead }: T) {
+  return { ...lead, sending_to: transfer?.recipient.username ?? null }
+}
+
 /** The list's name moves from the embedded `lists` to `list_name`. */
-export function toLeadRow<T extends { lists: { name: string } }>({ lists, ...lead }: T) {
-  return { ...lead, list_name: lists.name }
+export function toLeadRow<T extends WithTransfer & { lists: { name: string } }>({
+  lists,
+  ...lead
+}: T) {
+  return { ...withSendingTo(lead), list_name: lists.name }
 }
 
 /** One page of the user's leads for a view, with the number that match. */
@@ -89,6 +101,12 @@ export async function queryLeads({
 
 /** One lead as the table, the card and the expanded view show it. */
 export type LeadRow = Awaited<ReturnType<typeof queryLeads>>["rows"][number]
+
+/**
+ * A lead without its list's name. The admin can't read callers' lists, so this
+ * is all there is of a caller's lead (`LEAD_FIELDS_SELECT`).
+ */
+export type LeadFields = Omit<LeadRow, "list_name">
 
 async function countLeads(scope: LeadScopeQuery, view: LeadView): Promise<number> {
   const supabase = await createClient()

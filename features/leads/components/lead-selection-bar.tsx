@@ -1,6 +1,11 @@
 "use client"
 
-import { RiCloseLine, RiDeleteBinLine, RiDownload2Line } from "@remixicon/react"
+import {
+  RiCloseLine,
+  RiDeleteBinLine,
+  RiDownload2Line,
+  RiSendPlane2Line,
+} from "@remixicon/react"
 import { useTransition } from "react"
 import { toast } from "sonner"
 
@@ -13,13 +18,14 @@ import { MAX_SELECTED_LEADS } from "../schemas"
 
 const number = new Intl.NumberFormat("en-GB")
 
-/** "50 selected · Select all 143 matching leads · Export · Delete · Clear". */
+/** "50 selected · Select all 143 matching leads · Export · Send · Delete · Clear". */
 export function LeadSelectionBar({
   ids,
   total,
   wholePageSelected,
   selectingAll,
   onSelectAll,
+  onSend,
   onDelete,
   onClear,
 }: {
@@ -29,6 +35,7 @@ export function LeadSelectionBar({
   wholePageSelected: boolean
   selectingAll: boolean
   onSelectAll: () => void
+  onSend: () => void
   onDelete: () => void
   onClear: () => void
 }) {
@@ -71,6 +78,10 @@ export function LeadSelectionBar({
             <RiDownload2Line aria-hidden data-icon="inline-start" />
           )}
           Export
+        </Button>
+        <Button size="sm" variant="outline" onClick={onSend} disabled={exporting}>
+          <RiSendPlane2Line aria-hidden data-icon="inline-start" />
+          Send
         </Button>
         <Button
           size="sm"

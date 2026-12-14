@@ -40,6 +40,28 @@ export async function getDashboardCallbacks(scope: DashboardScope): Promise<Call
   return data
 }
 
+/** The month is the calendar month of today in the user's timezone. */
+export type DashboardEarnings = {
+  /** Commission on this month's sales. Null for the admin, who earns none. */
+  earned_month: number | null
+  /** Payments dated this month, for sales of any month. Null for the admin. */
+  paid_month: number | null
+  /** Commission not paid yet, on all sales: the caller's own, or the whole team's for the admin. */
+  owed_total: number
+  /** This month's sale amounts. Null for a caller, who never sees them. */
+  revenue_month: number | null
+}
+
+/** The money under the cards. For the admin, only the revenue follows the scope. */
+export async function getDashboardEarnings(scope: DashboardScope): Promise<DashboardEarnings> {
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .rpc("dashboard_earnings", { p_scope: scope })
+    .single()
+  if (error) throw new Error(`getDashboardEarnings: ${error.message}`)
+  return data
+}
+
 export type WorkLists = {
   /** The leads of all three lists; `lib/dashboard/sections.ts` sorts them into lists. */
   leads: LeadRow[]

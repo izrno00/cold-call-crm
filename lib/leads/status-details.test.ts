@@ -32,6 +32,19 @@ describe("statusDetailKeys", () => {
     expect(statusDetailKeys({ ...lead, status: "lost" })).toEqual([])
   })
 
+  it("shows an earlier demo of a Demo awaiting lead only when asked", () => {
+    const lead = {
+      ...base,
+      demo_contact: "ana@salon.hr",
+      demo_link: "https://demo.example.com",
+      demo_sent_at: "2026-12-10T10:00:00Z",
+    }
+    const keys = ["demo_contact", "demo_link", "demo_sent_at"]
+    expect(statusDetailKeys({ ...lead, status: "demo_awaiting" })).toEqual(["demo_contact"])
+    expect(statusDetailKeys({ ...lead, status: "demo_awaiting" }, { earlierDemo: true })).toEqual(keys)
+    expect(statusDetailKeys({ ...lead, status: "lost" }, { earlierDemo: true })).toEqual([])
+  })
+
   it("shows the link, sent date and note once the demo is sent", () => {
     const lead = {
       ...base,

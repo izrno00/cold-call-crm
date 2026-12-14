@@ -9,6 +9,7 @@ import { LeadListLink } from "./lead-list-link"
 import { LeadOpenState } from "./lead-open-state"
 import { LeadReminder } from "./lead-reminder"
 import { LeadRowActions } from "./lead-row-actions"
+import { LeadSending } from "./lead-sending"
 import { StatusMenu } from "./status-menu"
 
 /** One lead below `md`: the same data as a table row. */
@@ -20,6 +21,7 @@ export function LeadCard({
   onSelectedChange,
   onToggleExpanded,
   onEdit,
+  onSend,
   onDelete,
 }: {
   lead: LeadRow
@@ -30,6 +32,7 @@ export function LeadCard({
   onSelectedChange: (selected: boolean) => void
   onToggleExpanded: () => void
   onEdit: () => void
+  onSend: () => void
   onDelete: () => void
 }) {
   return (
@@ -62,6 +65,7 @@ export function LeadCard({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <StatusMenu lead={lead} />
+            <LeadSending lead={lead} />
             <LeadReminder lead={lead} />
           </div>
         </div>
@@ -93,6 +97,7 @@ export function LeadCard({
               expanded={expanded}
               onToggleExpanded={onToggleExpanded}
               onEdit={onEdit}
+              onSend={onSend}
               onDelete={onDelete}
             />
           </div>

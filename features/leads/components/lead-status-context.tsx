@@ -11,8 +11,8 @@ export type LeadStatusActions = {
   pick: (lead: LeadRow, status: LeadStatus) => void
   /** Ids of leads whose status is being saved. */
   saving: ReadonlySet<string>
-  /** Offer Demo sent: the admin, whose pages list only their own leads. */
-  canSendDemo: boolean
+  /** Offer Demo sent and Sold: the admin, whose pages list only their own leads. */
+  isAdmin: boolean
 }
 
 export const LeadStatusContext = createContext<LeadStatusActions | null>(null)

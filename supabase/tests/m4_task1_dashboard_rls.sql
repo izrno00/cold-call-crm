@@ -205,7 +205,7 @@ begin
   perform pg_temp.rec('A: the totals are A''s own calls only (5 dials, 2 positive)',
     pg_temp.total(r, 'dials') = 5 and pg_temp.total(r, 'positives') = 2,
     pg_temp.total(r, 'dials') || ' / ' || pg_temp.total(r, 'positives'));
-  perform pg_temp.rec('A: sales are 0 until M5', pg_temp.total(r, 'sales') = 0, '');
+  perform pg_temp.rec('A: sales are 0 for a user without any (m5_task5 checks the rest)', pg_temp.total(r, 'sales') = 0, '');
   select count(*) into n from public.dashboard_daily();
   perform pg_temp.rec('A: without an argument the scope is me',
     n = jsonb_array_length(r->'rows') and (select sum(d.dials) from public.dashboard_daily() d) = 5, 'rows ' || n);

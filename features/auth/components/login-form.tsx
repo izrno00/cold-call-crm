@@ -15,14 +15,21 @@ import {
 } from "@/components/ui/field"
 import { PasswordInput } from "@/components/password-input"
 import { Input } from "@/components/ui/input"
+import { ACCOUNT_DEACTIVATED } from "@/lib/auth-errors"
 
 import { signIn } from "../actions"
 import { loginSchema, type LoginInput } from "../schemas"
 
+/** Why the user was sent here (`?error=`). */
+const REDIRECT_ERROR: Record<string, string> = {
+  link_invalid: "This link has expired or was already used. Ask for a new one.",
+  deactivated: ACCOUNT_DEACTIVATED,
+}
+
 export function LoginForm() {
   const searchParams = useSearchParams()
   const next = searchParams.get("next") ?? undefined
-  const linkInvalid = searchParams.get("error") === "link_invalid"
+  const redirectError = REDIRECT_ERROR[searchParams.get("error") ?? ""]
   const [pending, startTransition] = useTransition()
 
   const form = useForm<LoginInput>({
@@ -44,11 +51,7 @@ export function LoginForm() {
   return (
     <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
       <FieldGroup>
-        {linkInvalid && !rootError && (
-          <FieldError>
-            This link has expired or was already used. Ask for a new one.
-          </FieldError>
-        )}
+        {redirectError && !rootError && <FieldError>{redirectError}</FieldError>}
         <Controller
           name="email"
           control={form.control}

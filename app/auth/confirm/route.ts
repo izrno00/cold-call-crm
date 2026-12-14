@@ -2,6 +2,7 @@ import type { EmailOtpType } from "@supabase/supabase-js"
 import { redirect } from "next/navigation"
 import type { NextRequest } from "next/server"
 
+import { DEACTIVATED_LOGIN_PATH } from "@/lib/auth-errors"
 import { createClient } from "@/lib/supabase/server"
 
 /**
@@ -36,6 +37,8 @@ export async function GET(request: NextRequest) {
     })
     if (!error) redirect(DESTINATION[type])
     console.warn("[auth/confirm] verifyOtp failed:", error.code ?? error.message)
+    // Only someone with the email gets here, so it reveals nothing.
+    if (error.code === "user_banned") redirect(DEACTIVATED_LOGIN_PATH)
   }
 
   // Expired, used or malformed link. Signed-in users would be bounced off

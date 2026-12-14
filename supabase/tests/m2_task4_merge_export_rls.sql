@@ -27,11 +27,15 @@ insert into public.lists (id, owner_id, name) values
   ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked'),
   ('00000000-0000-0000-0000-000000001004', '00000000-0000-0000-0000-0000000000b1', 'B salons');
 
+-- What "in a pending transfer" refers to (a foreign key since M6).
+insert into public.transfers (id, from_user, to_user, list_name, lead_count, status_counts) values
+  ('00000000-0000-0000-0000-00000000fa01', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'RLS transfer', 1, '{"new": 1}');
+
 insert into public.leads (list_id, owner_id, company, status, demo_channel, demo_contact, pending_transfer_id) values
   ('00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A lead 1', 'new', null, null, null),
   ('00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000a1', 'A lead 2', 'demo_awaiting', 'email', 'a@test.invalid', null),
   ('00000000-0000-0000-0000-000000001002', '00000000-0000-0000-0000-0000000000a1', 'A lead 3', 'new', null, null, null),
-  ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked lead', 'new', null, null, gen_random_uuid()),
+  ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked lead', 'new', null, null, '00000000-0000-0000-0000-00000000fa01'),
   ('00000000-0000-0000-0000-000000001004', '00000000-0000-0000-0000-0000000000b1', 'B lead', 'demo_awaiting', 'email', 'b@test.invalid', null);
 
 insert into public.imports (id, owner_id, list_id, file_name, total_rows, imported_count, duplicate_count, skipped_rows) values

@@ -5,6 +5,7 @@ import {
   RiDownload2Line,
   RiEditLine,
   RiMoreLine,
+  RiSendPlane2Line,
   RiUploadLine,
 } from "@remixicon/react"
 import Link from "next/link"
@@ -18,22 +19,26 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
+import { SendLeadsDialog, type LeadsToSend } from "@/features/transfers/components/send-leads-dialog"
+import { useTransientState } from "@/hooks/use-transient-open"
+import { sendingText } from "@/lib/transfers/summary"
+
+import type { ListSummary } from "../queries"
 import { exportHref } from "../schemas"
 import { DeleteListDialog } from "./delete-list-dialog"
 import { RenameListDialog } from "./rename-list-dialog"
 
-/** The "⋯" menu for one list. */
+/** The "⋯" menu for one list. While the whole list is being sent, only Export and Rename work. */
 export function ListActionsMenu({
-  id,
-  name,
+  list: { id, name, leadCount, sending },
   redirectAfterDelete,
 }: {
-  id: string
-  name: string
+  list: Pick<ListSummary, "id" | "name" | "leadCount" | "sending">
   redirectAfterDelete?: string
 }) {
   const [renameOpen, setRenameOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [toSend, setToSend] = useTransientState<LeadsToSend | null>(null)
 
   return (
     <>
@@ -46,7 +51,11 @@ export function ListActionsMenu({
           <RiMoreLine aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem render={<Link href={`/lists/import?list=${id}`} />}>
+          <DropdownMenuItem
+            disabled={sending !== null}
+            // Without the link while disabled, so it can't be followed.
+            render={sending ? undefined : <Link href={`/lists/import?list=${id}`} />}
+          >
             <RiUploadLine aria-hidden />
             Import into this list
           </DropdownMenuItem>
@@ -59,10 +68,24 @@ export function ListActionsMenu({
             <RiEditLine aria-hidden />
             Rename
           </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>
+          <DropdownMenuItem
+            disabled={sending !== null || leadCount === 0}
+            onClick={() => setToSend({ listId: id, name })}
+          >
+            <RiSendPlane2Line aria-hidden />
+            Send…
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={sending !== null}
+            onClick={() => setDeleteOpen(true)}
+          >
             <RiDeleteBinLine aria-hidden />
             Delete
           </DropdownMenuItem>
+          {sending && (
+            <div className="px-3 py-2 text-xs text-muted-foreground">{sendingText(sending.to)}</div>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <RenameListDialog
@@ -78,6 +101,7 @@ export function ListActionsMenu({
         onOpenChange={setDeleteOpen}
         redirectTo={redirectAfterDelete}
       />
+      <SendLeadsDialog leads={toSend} onOpenChange={(open) => !open && setToSend(null)} />
     </>
   )
 }

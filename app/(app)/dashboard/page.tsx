@@ -15,6 +15,10 @@ import {
   DashboardViewProvider,
   ScopeNumbers,
 } from "@/features/dashboard/components/dashboard-view"
+import {
+  EarningsSummary,
+  EarningsSummarySkeleton,
+} from "@/features/dashboard/components/earnings-summary"
 import { ScopeSwitch } from "@/features/dashboard/components/scope-switch"
 import { StatCards, StatCardsSkeleton } from "@/features/dashboard/components/stat-cards"
 import { getDashboardDaily, getRecentActivity, getWorkLists } from "@/features/dashboard/queries"
@@ -40,6 +44,9 @@ export default function DashboardPage({ searchParams }: PageProps<"/dashboard">)
         <ScopeNumbers>
           <Suspense fallback={<StatCardsSkeleton />}>
             <Cards searchParams={searchParams} />
+          </Suspense>
+          <Suspense fallback={<EarningsSummarySkeleton />}>
+            <Earnings searchParams={searchParams} />
           </Suspense>
           <Suspense fallback={<ComparisonChartSkeleton />}>
             <Comparison searchParams={searchParams} />
@@ -67,6 +74,11 @@ async function AdminScopeSwitch({ searchParams }: { searchParams: SearchParams }
 
 async function Cards({ searchParams }: { searchParams: SearchParams }) {
   return <StatCards scope={await getScope(searchParams)} />
+}
+
+async function Earnings({ searchParams }: { searchParams: SearchParams }) {
+  const [scope, user] = await Promise.all([getScope(searchParams), getCurrentUser()])
+  return <EarningsSummary scope={scope} isAdmin={user.role === "admin"} />
 }
 
 async function Comparison({ searchParams }: { searchParams: SearchParams }) {

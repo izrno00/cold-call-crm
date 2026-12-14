@@ -17,6 +17,7 @@ import { GoogleLink, ResponsivePhone } from "@/features/leads/components/lead-fi
 import { LeadListLink } from "@/features/leads/components/lead-list-link"
 import { LeadOpenState } from "@/features/leads/components/lead-open-state"
 import { LeadReminder } from "@/features/leads/components/lead-reminder"
+import { LeadSending } from "@/features/leads/components/lead-sending"
 import { StatusMenu } from "@/features/leads/components/status-menu"
 import type { LeadRow } from "@/features/leads/queries"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -141,6 +142,7 @@ export function DashboardPanel({
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1">
                 <StatusMenu lead={lead} />
+                <LeadSending lead={lead} />
                 <LeadReminder lead={lead} />
               </div>
             </div>

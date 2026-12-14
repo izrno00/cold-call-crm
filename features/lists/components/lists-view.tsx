@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { SendingTo } from "@/features/leads/components/lead-sending"
 import { cn } from "@/lib/utils"
 
 import { formatDate, leadCountLabel } from "../format"
@@ -21,6 +22,7 @@ import type { ListSummary } from "../queries"
 import { exportHref, MAX_LISTS_PER_ACTION } from "../schemas"
 import { ListActionsMenu } from "./list-actions-menu"
 import { MergeListsDialog } from "./merge-lists-dialog"
+import { SentBy } from "./sent-by"
 
 /** How long a freshly merged list stays highlighted. */
 const HIGHLIGHT_MS = 4000
@@ -121,7 +123,7 @@ export function ListsView({ lists }: { lists: ListSummary[] }) {
                 </TableCell>
                 <TableCell className="pr-4">
                   <div className="flex justify-end">
-                    <ListActionsMenu id={list.id} name={list.name} />
+                    <ListActionsMenu list={list} />
                   </div>
                 </TableCell>
               </TableRow>
@@ -154,7 +156,7 @@ export function ListsView({ lists }: { lists: ListSummary[] }) {
                 {leadCountLabel(list.leadCount)} · Added {formatDate(list.createdAt)}
               </span>
             </div>
-            <ListActionsMenu id={list.id} name={list.name} />
+            <ListActionsMenu list={list} />
           </li>
         ))}
       </ul>
@@ -217,19 +219,16 @@ function SelectionBar({
   )
 }
 
-/** Name link plus the muted "Sent by" label and the sender's note (M6 data). */
+/** Name link plus the muted "Sent by" label with the sender's note, and "Sending to". */
 function ListName({ list }: { list: ListSummary }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <Link href={`/lists/${list.id}`} className="font-medium break-words hover:underline">
         {list.name}
       </Link>
-      {list.sentByUsername && (
-        <span className="text-sm text-muted-foreground">
-          Sent by {list.sentByUsername}
-          {list.note ? ` · ${list.note}` : ""}
-        </span>
-      )}
+      {/* A note can be long; the list's own page shows all of it. */}
+      <SentBy list={list} noteClassName="line-clamp-2 whitespace-normal" />
+      {list.sending && <SendingTo username={list.sending.to} />}
     </div>
   )
 }

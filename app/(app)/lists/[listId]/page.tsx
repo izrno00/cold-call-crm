@@ -11,12 +11,15 @@ import { ImportButton } from "@/features/import/components/import-button"
 import { ImportResultCard, ImportsSection } from "@/features/import/components/import-result"
 import { getImportSummary, listImports } from "@/features/import/queries"
 import { AddLeadButton } from "@/features/leads/components/add-lead-button"
+import { SendingTo } from "@/features/leads/components/lead-sending"
 import { LeadsView } from "@/features/leads/components/leads-view"
 import { queryLeads } from "@/features/leads/queries"
 import { ListActionsMenu } from "@/features/lists/components/list-actions-menu"
+import { SentBy } from "@/features/lists/components/sent-by"
 import { formatDate, leadCountLabel } from "@/features/lists/format"
 import { getList } from "@/features/lists/queries"
 import { exportHref } from "@/features/lists/schemas"
+import { CancelTransferButton } from "@/features/transfers/components/cancel-transfer-button"
 import { getCurrentUser } from "@/lib/auth"
 import { goToPage, leadViewSearch, pageCount, parseLeadView } from "@/lib/leads/view"
 import { serverNow } from "@/lib/server-now"
@@ -54,7 +57,7 @@ async function ListContent({
   const importId = first(query.import)
 
   const user = await getCurrentUser()
-  const list = await getList(listId)
+  const list = await getList(listId, user.id)
   if (!list) notFound()
 
   const [{ rows, total }, imports, justImported] = await Promise.all([
@@ -76,7 +79,12 @@ async function ListContent({
       >
         <div className="flex items-center gap-2">
           <AddLeadButton listId={list.id} basePath={`/lists/${list.id}`} />
-          <ImportButton listId={list.id} variant="outline" label="Import" />
+          <ImportButton
+            listId={list.id}
+            variant="outline"
+            label="Import"
+            disabled={list.sending !== null}
+          />
           {/* A plain link: the route handler answers with a file download. */}
           <Button
             variant="outline"
@@ -86,13 +94,20 @@ async function ListContent({
             <RiDownload2Line aria-hidden data-icon="inline-start" />
             Export
           </Button>
-          <ListActionsMenu
-            id={list.id}
-            name={list.name}
-            redirectAfterDelete="/lists"
-          />
+          <ListActionsMenu list={list} redirectAfterDelete="/lists" />
         </div>
       </PageHeader>
+      <SentBy list={list} className="-mt-3 max-w-prose" />
+      {list.sending && (
+        <div className="-my-2 flex items-center gap-1">
+          <SendingTo username={list.sending.to} className="text-sm" />
+          <CancelTransferButton
+            transferId={list.sending.transferId}
+            leadCount={list.sending.leadCount}
+            label="Cancel sending this list"
+          />
+        </div>
+      )}
       {justImported && justImported.listId === list.id && (
         <ImportResultCard
           summary={justImported}

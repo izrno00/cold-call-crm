@@ -4,19 +4,94 @@
 
 Run in order, 1 → 8, one agent session each. Each starts when the owner says so.
 
-- [ ] **Task 1:** Sales: tables, money functions, Sold form, Admin Sales page, test data
-- [ ] **Task 2:** Payments: recording them (admin) and the caller's Payments page
-- [ ] **Task 3:** Admin queue, Lost from the queue, count in the sidebar
-- [ ] **Task 4:** Admin Follow-ups page
-- [ ] **Task 5:** Dashboard: real sales numbers and the earnings summary
-- [ ] **Task 6:** Users page and user detail, with Pay all owed
-- [ ] **Task 7:** Audit limit and ranking permission per user
-- [ ] **Task 8:** Deactivate and Reactivate; milestone check
+- [x] **Task 1:** Sales: tables, money functions, Sold form, Admin Sales page, test data
+- [x] **Task 2:** Payments: recording them (admin) and the caller's Payments page
+- [x] **Task 3:** Admin queue, Lost from the queue, count in the sidebar
+- [x] **Task 4:** Admin Follow-ups page
+- [x] **Task 5:** Dashboard: real sales numbers and the earnings summary
+- [x] **Task 6:** Users page and user detail, with Pay all owed
+- [x] **Task 7:** Audit limit and ranking permission per user
+- [x] **Task 8:** Deactivate and Reactivate; milestone check
 
 The order differs from PRD §17 because most items need the sales tables. The "Sold form, commission, payments, Sales page" item is split over tasks 1 and 2: tick it after task 2.
 
 ### Deviations from the plan
 _(each task adds its own here)_
+
+**Task 1** (2026-12-13)
+- `sales_overview` also has `previous_status`, the status Cancel sale puts the lead back to, so the confirmation can name it.
+- Shared pieces added on the way: `components/date-picker.tsx` (now also used by Call later), `components/page-links.tsx` (taken out of `leads-pagination.tsx`), `components/panel-scrim.tsx` (taken out of `dashboard-lists.tsx`) and `lib/sales/view.ts`. `StatusDialogs` renders the status pop-up and the Sold form for both lead views.
+- The agreed price's messages changed a little, since it now uses `parseAmount` ("Enter an amount like…").
+- Cancel sale is already disabled, with a reason, while a sale has payments. Task 2 only has to add the payments.
+- The commission field and "Commission already paid" in the **Sold** form have no page yet: they show only on callers' leads, which the admin sells from the queue. Check them in the browser in task 3. The commission field in **Edit sale** is checked, and the database side is covered by the RLS script.
+- **Test data left in the database on purpose**, for tasks 2 to 8: the lists "M5 test" of the admin and `test.invite`, and their sales. Run `m5_seed.sql` again on the day of each task, since its times are relative to now. `m5_seed_cleanup.sql` removes it.
+
+**Task 2** (2026-12-13)
+- **The caller's totals are added up in TypeScript**, not in SQL: this task has no migration, `sales_totals` is admin-only, and PostgREST aggregates are off. `getCommissionTotals(userId)` in `features/payments/queries.ts` reads all of the user's commissions (not one page) and adds them in whole cents. Task 6 can use it, or take the totals from `admin_user_stats`.
+- `SaleRow.commission` now carries its `payments`, loaded by `listSales`. `payments-section.tsx` shows paid and owed, so the panel's own list keeps only the commission. It has to sit inside a side panel, because its pop-ups and scrim render there.
+- Both tables on `/payments` have 50 rows per page, each with its own page number in the URL.
+- Shared pieces added on the way: `components/money-card.tsx` (taken out of `sales-totals.tsx`) and `lib/paging.ts` (taken out of `lib/sales/view.ts`).
+- **The caller's page was checked by the owner**, signed in as `test.invite`. The agent checked the admin side in the browser, and a caller's rows in the database (no `sales` rows, only their own commissions and payments). The server responses of `/payments`, `/dashboard` and `/lists` were checked as `test.invite` in task 6: no sale amount and no sale note in them.
+
+**Task 3** (2026-12-13)
+- Only **one** line of `m3_task3_status_changes_rls.sql` became wrong, not two: its Demo sent check uses a lead in Demo awaiting. A check was added for Demo sent outside the queue.
+- Each tab shows at most **200** leads (`QUEUE_LIMIT`), with a line under the list when there are more. The counts are always complete.
+- **Lost on the admin's own lead is a dial**, also from the queue, as PRD §4 says. Only Lost on a caller's lead isn't.
+- The demo contact is now a link (email, WhatsApp, profile) everywhere `LeadStatusDetails` is used, so callers have it in their own lead view too.
+- A lead in Demo awaiting that already had a demo also shows the earlier link and date.
+- Shared pieces for tasks 4 and 6: `LeadInfo` (`features/admin/components/lead-info.tsx`; `stacked` for a side panel), `TeamLead` (`features/admin/queries.ts`), and `DetailLink`.
+- The Sold form's commission field and "Commission already paid", left over from task 1, were checked in the browser here.
+- The agent checked the admin's side; **the owner confirmed that everything works** and had the task ticked. The database showed no sign-in or status change by `test.invite` after the build, so repeat the caller's steps in task 8's milestone check: Demo awaiting raises the admin's count, the caller sees the demo link and follow-up date, and a lead the caller has moved is refused in the queue.
+- Not checked in the browser: that cancelling a sale made from the queue puts the lead back in it (the RLS script covers the database side). Look at it in task 8's milestone check.
+- **Test data changed while checking**, both leads of `test.invite`: "M5T Demo awaiting, email" is now Demo sent, and "M5T Pending payment, Instagram" is sold with its commission paid. "M5T Pending payment" is sold too. Run `m5_seed.sql` again before task 4.
+
+**Task 4** (2026-12-13)
+- For task 6: `listFollowUps(ownerId)` in `features/admin/queries.ts` reads one user's follow-ups, and `FollowUpsList` (`features/admin/components/follow-ups-list.tsx`) shows them with their side panel. It doesn't reload by itself: the page calls `useRefreshOnReturn`, as `FollowUpsView` does. Its group heading is the username.
+- The pages of 1,000 are read by the last id, not by offset, so a follow-up that is closed between two requests can't make the query skip another one.
+- The panel also shows the calls, website badges and Google link, as the queue does. The admin's own lead has an **Open its list** button; the list opens unfiltered.
+- The days shown are the lead owner's. Both test accounts are in Europe/Zagreb, so different timezones are covered by the unit tests only.
+- Checked as the admin only. The page uses `requireAdmin()` like the other admin pages; opened as `test.invite` in task 6: 404.
+- `npm test` fails in every file ("Cannot read properties of undefined (reading 'config')") when the terminal's path starts with a lowercase `c:`. Run it from `C:\Users\…`.
+- No test data was changed.
+
+**Task 5** (2026-12-13)
+- The dashboard's months are whole calendar months in the viewer's timezone, as on the Sales page. If the viewer's timezone is behind the admin's, a sale dated the admin's today is in their earnings at once, and in the Sales card and graph once that day has started for them. Task 6's months should be whole months too, so the pages agree.
+- `dashboard_earnings` returns null for what a role doesn't have (not 0). The generated types say `number`; `DashboardEarnings` in `features/dashboard/queries.ts` has the real ones.
+- "Commission owed to the team" is all-time, but its link opens the Sales page on this month, so Owed there can be lower.
+- The skeleton has no titles, because the page doesn't know the role yet when it shows it.
+- The agent checked the admin's side, including a sale made on the dashboard and cancelled on the Sales page. **The owner checked `test.invite`'s numbers** (4 sales, 600 € earned, 310 € paid, 500 € owed). The caller's layout at 390 px was checked with their real figures in task 6, in dark and light.
+- The test data is as `m5_seed.sql` made it: the test sale was cancelled and its lead is Demo sent again.
+
+**Task 6** (2026-12-13)
+- On a user's page only **Results** follows the month. **All sales** lists every sale of the user, 50 per page, so an old sale that is still owed is always there. Commission paid and owed are all-time, as decided.
+- The months offered start at the team's first call or sale. Lost without a reason shows as "No reason". The admin's own page has no commission section.
+- Pay all owed sends the total of the sales listed in the dialog, so what is shown is what is paid. When it is refused, the open dialog updates itself to the new total.
+- Shared pieces added on the way: `components/month-select.tsx` and `components/figure-card.tsx`, `features/sales/components/sales-list.tsx` (taken out of `sales-view.tsx`) and `payment-fields.tsx` (taken out of `payment-dialog.tsx`). `FollowUpsList` has an optional `title` in place of the username.
+- **For tasks 7 and 8:** `UserStats` (`features/admin/queries.ts`) already has `audit_daily_limit`, `ranking_check_allowed`, `is_active` and `deactivated_at`, and the header of `user-detail-view.tsx` is the place for Deactivate. Task 7's last check is done: the RLS script proves that a caller's direct update of both audit columns is refused (`42501`).
+- Checked in the browser as the admin, and then **as `test.invite`** (the owner signed in): 404 on both Users pages and on Queue, Sales and Follow-ups; no Admin group in the sidebar; Payments and the dashboard match the database; no Demo sent or Sold in the status menu; the demo link, the admin's note and the follow-up date show on a Demo sent lead. **Still open for task 8:** payments made with Pay all owed, seen on the caller's `/payments` (the test data had been seeded again by then, so only ordinary payments were there).
+- The inactive look (muted row and badge) wasn't seen in the browser, since no user is inactive yet. Look at it in task 8.
+- The 404 page is Next's own and hard to read in the dark theme (black on dark). It's the same on `/lists/<unknown id>`, so it isn't new; it needs an `app/not-found.tsx`.
+- The test data is as `m5_seed.sql` made it: it was run again after the checks, so 500 € is owed to `test.invite`. The caller check changed nothing.
+
+**Task 7** (2026-12-13)
+- **The owner confirmed the task as finished** and had it ticked. Types, lint, tests and build pass.
+- For task 8: the controls are already disabled for an inactive user, with "Reactivate the user to change these settings." That look can only be seen once a user is deactivated, so check it there.
+
+**Task 8** (2026-12-13)
+- `deactivation_preview` counts a lead in No answer with an open follow-up as **Demo sent**, as the queue does. So the dialog and the queue show the same deals.
+- Moved follow-ups and due dates are set to the **same day in the admin's timezone**, so nothing moves by a day when the two timezones differ.
+- **Delete** also deletes the user's import records (file names and skipped rows), since they hold lead data.
+- If the login block fails after the deactivation, a second dialog says so and offers to try it again (`blockLogin`). The user is kept out by `is_active` in the meantime. This dialog wasn't seen in the browser, because the block didn't fail.
+- The message shows in four places: the login form, an open session (`getSessionUser` → `/auth/signout?reason=deactivated`), a session whose token can't be renewed any more (`lib/supabase/proxy.ts`), and an email link (`/auth/confirm`).
+- The block stops new logins and token renewals. A token that is already out stays valid at Supabase until it expires, but it finds no leads, since they were moved or deleted.
+- `m5_seed.sql` now also removes lists that were moved to the admin ("… – M5 test"), and it and the cleanup remove import records named "m5t-….csv", which outlive their list.
+- Checked in the browser on the production build: the whole milestone flow up to Cancel sale, with both accounts; the dialog in dark, light and at 390 px; a wrong username for Delete is refused; **Move** with `test.invite` (new names, skipped rows, follow-up days, open session signed out with the message, muted row and badge, locked audit settings, paying a commission afterwards). The points left over from tasks 3, 6 and 7 are done too.
+- The queue reloads when the window gets the focus, so a lead the caller has moved is usually gone before the admin can act. With the dialog already open, the action is refused ("The caller has changed this lead.").
+- All M5 RLS scripts PASS on a local copy with every migration; `m5_task8_deactivate_rls.sql` PASS on the real database too (owner). Advisors: lint 0029 for the three new functions, nothing else new.
+- **Wrong password:** Supabase checks the ban before the password, so the message shows for any password typed with a deactivated email. Noted in PRD §5.
+- **The owner signed in as `test.invite`:** refused with the message while deactivated; after Reactivate the login worked, with no leads.
+- **Delete** was then checked on fresh seed data: the list and its 21 leads are gone; calls, commissions, payments and the 500 € owed stayed; the admin's own list is untouched. A status change from a page that was still open signs the user out with the message, and also shows "Couldn't save the status. Try again." The removed import records are covered by the RLS script only, since the seed has none. The account was reactivated afterwards.
+- The test data is incomplete now (`test.invite` has no leads). `m5_seed_cleanup.sql` removes the rest.
 
 ## Context
 
@@ -74,7 +149,7 @@ Adjust a migration's date prefix if a later one has been applied since. Tasks 2,
 - Session reads go inside `<Suspense>`. Pure logic goes in `lib/` with relative imports and Vitest tests.
 - **Never commit, push or create branches.** The owner does that.
 - **Done means:** `npm run lint`, `npx tsc --noEmit`, `npm run build` and `npm test` pass; checked in the browser in dark and light, desktop and 390 px; docs updated; status ticked here and in PRD §17. If `next dev` crashes, check against `next build` + `next start -p 3001`.
-- The caller test account is `test.invite`. Ask the owner to sign in when a caller check is needed.
+- The caller test account is `test.invite`. Prove caller rules with the RLS script first, and ask the owner to sign in only when something can't be proved without it, once, with everything to check in one go. If they don't have the password: **Forgot password** on the login page, with the email shown on the user's page.
 
 ---
 

@@ -5,6 +5,7 @@ import {
   RiDeleteBinLine,
   RiEditLine,
   RiMoreLine,
+  RiSendPlane2Line,
 } from "@remixicon/react"
 
 import { Button } from "@/components/ui/button"
@@ -15,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useTransientOpen } from "@/hooks/use-transient-open"
+import { sendingText } from "@/lib/transfers/summary"
 import { cn } from "@/lib/utils"
 
 import type { LeadRow } from "../queries"
@@ -23,23 +25,26 @@ export function detailsId(leadId: string) {
   return `lead-details-${leadId}`
 }
 
-/** The expand chevron and the ⋯ menu (Edit, Delete) at the end of a row. */
+/** The expand chevron and the ⋯ menu (Edit, Send, Delete) at the end of a row. */
 export function LeadRowActions({
   lead,
   expanded,
   onToggleExpanded,
   onEdit,
+  onSend,
   onDelete,
 }: {
   lead: LeadRow
   expanded: boolean
   onToggleExpanded: () => void
   onEdit: () => void
+  onSend: () => void
   onDelete: () => void
 }) {
   const [open, setOpen] = useTransientOpen()
   // A lead in a pending transfer can't be changed until the transfer ends.
   const locked = lead.pending_transfer_id !== null
+  const sold = lead.status === "sold"
 
   return (
     <div className="flex items-center justify-end gap-1">
@@ -69,13 +74,17 @@ export function LeadRowActions({
             <RiEditLine aria-hidden />
             Edit
           </DropdownMenuItem>
+          <DropdownMenuItem disabled={locked || sold} onClick={onSend}>
+            <RiSendPlane2Line aria-hidden />
+            Send…
+          </DropdownMenuItem>
           <DropdownMenuItem variant="destructive" disabled={locked} onClick={onDelete}>
             <RiDeleteBinLine aria-hidden />
             Delete
           </DropdownMenuItem>
-          {locked && (
+          {(locked || sold) && (
             <div className="px-3 py-2 text-xs text-muted-foreground">
-              In a pending transfer
+              {locked ? sendingText(lead.sending_to) : "Sold leads can't be sent"}
             </div>
           )}
         </DropdownMenuContent>

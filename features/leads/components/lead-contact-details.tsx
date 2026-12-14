@@ -3,12 +3,14 @@
 import { RiExternalLinkLine, RiMailSendLine } from "@remixicon/react"
 import { useId, useState } from "react"
 
+import { NoData } from "@/components/no-data"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { ActionResult } from "@/lib/action-result"
 import type { ContactField } from "@/lib/leads/form"
 
 import type { LeadRow } from "../queries"
+import { DetailLink } from "./detail-link"
 
 export type SaveContact = (
   id: string,
@@ -54,6 +56,32 @@ export function LeadContactDetails({
           onSave={onSave}
         />
       ))}
+    </div>
+  )
+}
+
+/** The same details as text, for a lead that can't be changed now. */
+export function LeadContactText({ lead }: { lead: LeadRow }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-sm font-medium">Contact details</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm">
+        {FIELDS.map(({ field, label }) => {
+          const value = lead[field]
+          return (
+            <div key={field} className="contents">
+              <dt className="text-muted-foreground">{label}</dt>
+              <dd className="min-w-0 break-words">
+                {value ? (
+                  <DetailLink href={openHref(field, value)}>{value}</DetailLink>
+                ) : (
+                  <NoData />
+                )}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
     </div>
   )
 }

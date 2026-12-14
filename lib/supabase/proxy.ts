@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
+import { DEACTIVATED_LOGIN_PATH } from "../auth-errors"
 import type { Database } from "./database.types"
 import { supabasePublishableKey, supabaseUrl } from "./env"
 
@@ -53,9 +54,14 @@ export async function updateSession(request: NextRequest) {
 
   // Don't run code between createServerClient and getClaims(): it refreshes
   // the session if needed and validates the JWT.
-  const { data } = await supabase.auth.getClaims()
+  const { data, error } = await supabase.auth.getClaims()
   const signedIn = Boolean(data?.claims?.sub)
   const { pathname, search } = request.nextUrl
+
+  // A deactivated user's session can't be refreshed once its token expires.
+  if (error?.code === "user_banned" && !matches(PUBLIC_PATHS, pathname)) {
+    return redirectWithCookies(new URL(DEACTIVATED_LOGIN_PATH, request.nextUrl), response)
+  }
 
   if (!signedIn && !matches(PUBLIC_PATHS, pathname)) {
     const url = request.nextUrl.clone()

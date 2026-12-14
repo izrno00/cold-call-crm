@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 
 import type { ActionResult } from "@/lib/action-result"
 import { authConfirmUrl } from "@/lib/app-url"
-import { authErrorMessage } from "@/lib/auth-errors"
+import { ACCOUNT_DEACTIVATED, authErrorMessage } from "@/lib/auth-errors"
 import { getSessionUser } from "@/lib/auth"
 import { safeNextPath } from "@/lib/safe-next-path"
 import { createClient } from "@/lib/supabase/server"
@@ -29,11 +29,23 @@ export async function signIn(
   if (!parsed.success) return { ok: false, error: "Check the email and password." }
 
   const supabase = await createClient()
-  const { error } = await supabase.auth.signInWithPassword(parsed.data)
+  const { data, error } = await supabase.auth.signInWithPassword(parsed.data)
   if (error) {
     if (error.status === 429) return { ok: false, error: authErrorMessage(error, "") }
+    if (error.code === "user_banned") return { ok: false, error: ACCOUNT_DEACTIVATED }
     // Don't reveal whether the email exists.
     return { ok: false, error: "Wrong email or password." }
+  }
+
+  // Deactivated, but the ban on the login failed (see deactivateUser).
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("is_active")
+    .eq("id", data.user.id)
+    .maybeSingle()
+  if (profile && !profile.is_active) {
+    await supabase.auth.signOut({ scope: "local" })
+    return { ok: false, error: ACCOUNT_DEACTIVATED }
   }
 
   redirect(safeNextPath(next))

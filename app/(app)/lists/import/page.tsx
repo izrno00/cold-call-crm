@@ -36,7 +36,8 @@ async function ImportContent({ searchParams }: PageProps<"/lists/import">) {
   const user = await getCurrentUser()
   const { list } = await searchParams
   const requested = Array.isArray(list) ? list[0] : list
-  const lists = await listLists()
+  // Nothing can be added to a list that is being sent.
+  const lists = (await listLists(user.id)).filter((l) => l.sending === null)
   const initialListId = lists.some((l) => l.id === requested) ? requested : undefined
 
   return (

@@ -1,5 +1,6 @@
 import "server-only"
 
+import { listSendingLists, type ListSending } from "@/features/transfers/queries"
 import {
   EXPORT_LEAD_SELECT,
   type ExportLead,
@@ -16,20 +17,27 @@ export type ListSummary = {
   leadCount: number
   createdAt: string
   sentByUsername: string | null
+  /** The whole list waits in a pending transfer. */
+  sending: ListSending | null
 }
 
 type SummaryRow = Tables<"list_summaries">
 
 // The view's columns are all typed nullable; they never are for real rows.
-function toSummary(row: SummaryRow): ListSummary {
+function toSummary(
+  row: SummaryRow,
+  sending: ReadonlyMap<string, ListSending>
+): ListSummary {
+  const id = row.id!
   return {
-    id: row.id!,
+    id,
     name: row.name!,
     note: row.note,
     source: row.source!,
     leadCount: row.lead_count ?? 0,
     createdAt: row.created_at!,
     sentByUsername: row.sent_by_username,
+    sending: sending.get(id) ?? null,
   }
 }
 
@@ -37,18 +45,24 @@ const SUMMARY_COLUMNS =
   "id, name, note, source, lead_count, created_at, sent_by_username"
 
 /** The signed-in user's lists, newest first. RLS: owner only. */
-export async function listLists(): Promise<ListSummary[]> {
+export async function listLists(userId: string): Promise<ListSummary[]> {
   const supabase = await createClient()
-  const { data, error } = await supabase
-    .from("list_summaries")
-    .select(SUMMARY_COLUMNS)
-    .order("created_at", { ascending: false })
+  const [{ data, error }, sending] = await Promise.all([
+    supabase
+      .from("list_summaries")
+      .select(SUMMARY_COLUMNS)
+      .order("created_at", { ascending: false }),
+    listSendingLists(userId),
+  ])
   if (error) throw new Error(`listLists: ${error.message}`)
-  return (data as SummaryRow[]).map(toSummary)
+  return (data as SummaryRow[]).map((row) => toSummary(row, sending))
 }
 
 /** One list, or null if it doesn't exist or isn't visible to the user. */
-export async function getList(id: string): Promise<ListSummary | null> {
+export async function getList(
+  id: string,
+  userId: string
+): Promise<ListSummary | null> {
   const supabase = await createClient()
   const { data, error } = await supabase
     .from("list_summaries")
@@ -60,7 +74,7 @@ export async function getList(id: string): Promise<ListSummary | null> {
     if (error.code === "22P02") return null
     throw new Error(`getList: ${error.message}`)
   }
-  return data ? toSummary(data as SummaryRow) : null
+  return data ? toSummary(data as SummaryRow, await listSendingLists(userId, id)) : null
 }
 
 /** PostgREST returns at most 1,000 rows per request, so leads are paged. */

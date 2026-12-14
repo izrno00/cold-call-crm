@@ -14,6 +14,138 @@ export type Database = {
   }
   public: {
     Tables: {
+      commission_payments: {
+        Row: {
+          amount: number
+          commission_id: string
+          created_at: string
+          created_by: string
+          id: string
+          note: string | null
+          paid_on: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          commission_id: string
+          created_at?: string
+          created_by: string
+          id?: string
+          note?: string | null
+          paid_on: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          commission_id?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          note?: string | null
+          paid_on?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commission_payments_commission_id_fkey"
+            columns: ["commission_id"]
+            isOneToOne: false
+            referencedRelation: "commission_balances"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commission_payments_commission_id_fkey"
+            columns: ["commission_id"]
+            isOneToOne: false
+            referencedRelation: "commissions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commission_payments_commission_id_fkey"
+            columns: ["commission_id"]
+            isOneToOne: false
+            referencedRelation: "sales_overview"
+            referencedColumns: ["commission_id"]
+          },
+          {
+            foreignKeyName: "commission_payments_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commission_payments_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      commissions: {
+        Row: {
+          amount: number
+          company: string
+          created_at: string
+          currency: string
+          id: string
+          sale_id: string
+          sold_on: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          company: string
+          created_at?: string
+          currency?: string
+          id?: string
+          sale_id: string
+          sold_on: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          company?: string
+          created_at?: string
+          currency?: string
+          id?: string
+          sale_id?: string
+          sold_on?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commissions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       imports: {
         Row: {
           created_at: string
@@ -284,6 +416,13 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "leads_pending_transfer_id_fkey"
+            columns: ["pending_transfer_id"]
+            isOneToOne: false
+            referencedRelation: "transfers"
+            referencedColumns: ["id"]
+          },
         ]
       }
       lists: {
@@ -336,6 +475,13 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "lists_transfer_id_fkey"
+            columns: ["transfer_id"]
+            isOneToOne: false
+            referencedRelation: "transfers"
+            referencedColumns: ["id"]
+          },
         ]
       }
       profiles: {
@@ -386,6 +532,71 @@ export type Database = {
           username?: string | null
         }
         Relationships: []
+      }
+      sales: {
+        Row: {
+          company: string
+          created_at: string
+          currency: string
+          id: string
+          lead_id: string | null
+          note: string | null
+          sale_amount: number
+          seller_id: string
+          sold_by: string
+          sold_on: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company: string
+          created_at?: string
+          currency?: string
+          id?: string
+          lead_id?: string | null
+          note?: string | null
+          sale_amount: number
+          seller_id: string
+          sold_by: string
+          sold_on: string
+          updated_at?: string
+        }
+        Update: {
+          company?: string
+          created_at?: string
+          currency?: string
+          id?: string
+          lead_id?: string | null
+          note?: string | null
+          sale_amount?: number
+          seller_id?: string
+          sold_by?: string
+          sold_on?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sales_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_sold_by_fkey"
+            columns: ["sold_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       status_changes: {
         Row: {
@@ -442,8 +653,117 @@ export type Database = {
           },
         ]
       }
+      transfers: {
+        Row: {
+          created_at: string
+          from_user: string
+          id: string
+          lead_count: number
+          list_name: string
+          note: string | null
+          responded_at: string | null
+          source_list_id: string | null
+          status: Database["public"]["Enums"]["transfer_status"]
+          status_counts: NonNullable<Json>
+          to_user: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          from_user: string
+          id?: string
+          lead_count: number
+          list_name: string
+          note?: string | null
+          responded_at?: string | null
+          source_list_id?: string | null
+          status?: Database["public"]["Enums"]["transfer_status"]
+          status_counts: NonNullable<Json>
+          to_user: string
+        }
+        Update: {
+          created_at?: string
+          from_user?: string
+          id?: string
+          lead_count?: number
+          list_name?: string
+          note?: string | null
+          responded_at?: string | null
+          source_list_id?: string | null
+          status?: Database["public"]["Enums"]["transfer_status"]
+          status_counts?: NonNullable<Json>
+          to_user?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "transfers_from_user_fkey"
+            columns: ["from_user"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transfers_source_list_id_fkey"
+            columns: ["source_list_id"]
+            isOneToOne: false
+            referencedRelation: "list_summaries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transfers_source_list_id_fkey"
+            columns: ["source_list_id"]
+            isOneToOne: false
+            referencedRelation: "lists"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "transfers_to_user_fkey"
+            columns: ["to_user"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
+      commission_balances: {
+        Row: {
+          amount: number | null
+          company: string | null
+          currency: string | null
+          id: string | null
+          owed: number | null
+          paid: number | null
+          sale_id: string | null
+          sold_on: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "commissions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales_overview"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commissions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       list_summaries: {
         Row: {
           created_at: string | null
@@ -474,10 +794,86 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "lists_transfer_id_fkey"
+            columns: ["transfer_id"]
+            isOneToOne: false
+            referencedRelation: "transfers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sales_overview: {
+        Row: {
+          commission: number | null
+          commission_id: string | null
+          company: string | null
+          created_at: string | null
+          currency: string | null
+          id: string | null
+          lead_id: string | null
+          note: string | null
+          owed: number | null
+          paid: number | null
+          previous_status: Database["public"]["Enums"]["lead_status"] | null
+          sale_amount: number | null
+          seller_active: boolean | null
+          seller_id: string | null
+          seller_username: string | null
+          sold_on: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "sales_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: true
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sales_seller_id_fkey"
+            columns: ["seller_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
         ]
       }
     }
     Functions: {
+      admin_update_user_settings: {
+        Args: {
+          p_audit_daily_limit: number
+          p_ranking_allowed: boolean
+          p_user: string
+        }
+        Returns: undefined
+      }
+      admin_user_stats: {
+        Args: { p_month: string; p_user?: string }
+        Returns: {
+          audit_daily_limit: number
+          deactivated_at: string
+          dials: number
+          earned: number
+          email: string
+          follow_ups_due: number
+          is_active: boolean
+          lost: number
+          lost_reasons: Json
+          owed: number
+          paid: number
+          positives: number
+          ranking_check_allowed: boolean
+          role: Database["public"]["Enums"]["user_role"]
+          sales: number
+          user_id: string
+          username: string
+        }[]
+      }
+      cancel_sale: { Args: { p_sale_id: string }; Returns: undefined }
+      cancel_transfer: { Args: { p_transfer_id: string }; Returns: undefined }
       dashboard_callbacks: {
         Args: { p_scope?: string }
         Returns: {
@@ -494,10 +890,25 @@ export type Database = {
           sales: number
         }[]
       }
-      delete_leads: {
-        Args: { p_ids: string[] }
-        Returns: string[]
+      dashboard_earnings: {
+        Args: { p_scope?: string }
+        Returns: {
+          earned_month: number
+          owed_total: number
+          paid_month: number
+          revenue_month: number
+        }[]
       }
+      deactivate_user: {
+        Args: { p_leads_action: string; p_user: string }
+        Returns: undefined
+      }
+      deactivation_preview: { Args: { p_user: string }; Returns: Json }
+      delete_commission_payment: {
+        Args: { p_payment_id: string }
+        Returns: undefined
+      }
+      delete_leads: { Args: { p_ids: string[] }; Returns: string[] }
       find_duplicates: {
         Args: { p_phones: string[]; p_place_ids: string[] }
         Returns: {
@@ -518,9 +929,87 @@ export type Database = {
         Returns: Json
       }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      mark_sold: {
+        Args: {
+          p_commission: number
+          p_commission_paid?: boolean
+          p_lead_id: string
+          p_note?: string
+          p_sale_amount: number
+          p_sold_on: string
+        }
+        Returns: Json
+      }
       merge_lists: {
         Args: { p_list_ids: string[]; p_name: string }
         Returns: string
+      }
+      money_amount: {
+        Args: { p_allow_zero?: boolean; p_amount: number; p_name: string }
+        Returns: number
+      }
+      money_day: {
+        Args: { p_day: string; p_name: string; p_today: string }
+        Returns: string
+      }
+      money_note: { Args: { p_note: string }; Returns: string }
+      pay_all_commissions: {
+        Args: {
+          p_expected_total: number
+          p_note: string
+          p_paid_on: string
+          p_user: string
+        }
+        Returns: number
+      }
+      reactivate_user: { Args: { p_user: string }; Returns: undefined }
+      record_commission_payment: {
+        Args: {
+          p_amount: number
+          p_commission_id: string
+          p_note?: string
+          p_paid_on: string
+        }
+        Returns: string
+      }
+      release_transfer: {
+        Args: {
+          p_status: Database["public"]["Enums"]["transfer_status"]
+          p_transfer_id: string
+        }
+        Returns: undefined
+      }
+      require_admin: { Args: Record<PropertyKey, never>; Returns: string }
+      respond_transfer: {
+        Args: {
+          p_accept: boolean
+          p_target_list_id?: string
+          p_transfer_id: string
+        }
+        Returns: Json
+      }
+      sales_totals: {
+        Args: { p_month?: string }
+        Returns: {
+          commission: number
+          owed: number
+          paid: number
+          revenue: number
+          sales: number
+        }[]
+      }
+      send_leads: {
+        Args: {
+          p_lead_ids?: string[]
+          p_list_id?: string
+          p_note?: string
+          p_to_user: string
+        }
+        Returns: Json
+      }
+      send_preview: {
+        Args: { p_lead_ids?: string[]; p_list_id?: string }
+        Returns: Json
       }
       set_lead_status: {
         Args: {
@@ -531,6 +1020,25 @@ export type Database = {
         Returns: Json
       }
       undo_status_change: { Args: { p_change_id: number }; Returns: Json }
+      update_commission_payment: {
+        Args: {
+          p_amount: number
+          p_note?: string
+          p_paid_on: string
+          p_payment_id: string
+        }
+        Returns: undefined
+      }
+      update_sale: {
+        Args: {
+          p_commission: number
+          p_note?: string
+          p_sale_amount: number
+          p_sale_id: string
+          p_sold_on: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       audit_rating: "good" | "average" | "bad"

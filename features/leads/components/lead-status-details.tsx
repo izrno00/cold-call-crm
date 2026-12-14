@@ -1,44 +1,42 @@
 import { NoData } from "@/components/no-data"
+import { demoContactHref } from "@/lib/leads/contact-link"
 import { formatDateTime, formatDay } from "@/lib/format-date"
 import { statusDetailKeys } from "@/lib/leads/status-details"
 import { formatMoney } from "@/lib/money"
 import { DEMO_CHANNEL_LABEL, LOST_REASON_LABEL } from "@/lib/status"
 
-import type { LeadRow } from "../queries"
-
-function DetailLink({ href }: { href: string }) {
-  // Only http(s): a stored link could never be anything else, but be sure.
-  if (!/^https?:\/\//i.test(href)) return <span className="break-all">{href}</span>
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="break-all underline underline-offset-4"
-    >
-      {href}
-    </a>
-  )
-}
+import type { LeadFields } from "../queries"
+import { DetailLink } from "./detail-link"
 
 /** The status fields that apply to the lead's status (PRD §7.3). */
 export function LeadStatusDetails({
   lead,
   timezone,
+  earlierDemo,
 }: {
-  lead: LeadRow
+  lead: LeadFields
   timezone: string
+  /** Also show a demo sent before the lead went back to Demo awaiting. */
+  earlierDemo?: boolean
 }) {
-  const keys = statusDetailKeys(lead)
+  const keys = statusDetailKeys(lead, { earlierDemo })
 
   function value(key: (typeof keys)[number]) {
     switch (key) {
       case "callback_at":
         return lead.callback_at && formatDateTime(lead.callback_at, timezone)
       case "demo_contact":
-        return lead.demo_channel
-          ? `${DEMO_CHANNEL_LABEL[lead.demo_channel]}: ${lead.demo_contact}`
-          : lead.demo_contact
+        if (!lead.demo_channel || !lead.demo_contact) return lead.demo_contact
+        return (
+          <>
+            {DEMO_CHANNEL_LABEL[lead.demo_channel]}:{" "}
+            <DetailLink
+              href={demoContactHref(lead.demo_channel, lead.demo_contact, lead.country)}
+            >
+              {lead.demo_contact}
+            </DetailLink>
+          </>
+        )
       case "demo_link":
         return lead.demo_link && <DetailLink href={lead.demo_link} />
       case "demo_sent_at":

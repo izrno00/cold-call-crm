@@ -15,6 +15,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { useTransientOpen } from "@/hooks/use-transient-open"
 import { CALLER_STATUSES, LEAD_STATUS_LABEL, type LeadStatus } from "@/lib/status"
+import { sendingText } from "@/lib/transfers/summary"
 
 import type { LeadRow } from "../queries"
 import { useLeadStatusActions } from "./lead-status-context"
@@ -22,18 +23,18 @@ import { useLeadStatusActions } from "./lead-status-context"
 /**
  * A lead's status badge, which is also its dropdown (PRD §4.1). Picking a
  * status is logging the call, so the current one is listed too: picking it
- * again counts as another call. Demo sent is the admin's and isn't a call, so
- * it has its own group. A sold lead or one in a pending transfer is read-only.
+ * again counts as another call. Demo sent and Sold are the admin's and aren't
+ * calls, so they have their own group. A sold lead or one in a pending transfer is read-only.
  */
 export function StatusMenu({ lead }: { lead: LeadRow }) {
-  const { pick, saving, canSendDemo } = useLeadStatusActions()
+  const { pick, saving, isAdmin } = useLeadStatusActions()
   const [open, setOpen] = useTransientOpen()
 
   const readOnlyReason =
     lead.status === "sold"
       ? "Sold leads can't be changed"
       : lead.pending_transfer_id !== null
-        ? "In a pending transfer"
+        ? sendingText(lead.sending_to)
         : null
   if (readOnlyReason) {
     return (
@@ -71,12 +72,13 @@ export function StatusMenu({ lead }: { lead: LeadRow }) {
           <DropdownMenuLabel>Call result</DropdownMenuLabel>
           {CALLER_STATUSES.map(item)}
         </DropdownMenuGroup>
-        {canSendDemo && (
+        {isAdmin && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
               <DropdownMenuLabel>Not a call</DropdownMenuLabel>
               {item("demo_sent")}
+              {item("sold")}
             </DropdownMenuGroup>
           </>
         )}

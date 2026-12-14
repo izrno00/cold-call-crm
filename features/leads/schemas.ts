@@ -1,6 +1,7 @@
 import { z } from "zod"
 
-import { DEMO_LINK_MAX, DEMO_NOTE_MAX, parseDemoLink, PRICE_MAX } from "@/lib/leads/status-pick"
+import { DEMO_LINK_MAX, DEMO_NOTE_MAX, parseDemoLink } from "@/lib/leads/status-pick"
+import { AMOUNT_MAX } from "@/lib/money-input"
 import { Constants } from "@/lib/supabase/database.types"
 import {
   CONTACT_FIELDS,
@@ -99,7 +100,7 @@ export const statusPickSchema = z.discriminatedUnion("status", [
       status: z.literal("pending_payment"),
       channel: channelField,
       contact: contactField,
-      price: z.number().positive("The price must be more than 0.").max(PRICE_MAX),
+      price: z.number().positive("The price must be more than 0.").max(AMOUNT_MAX),
       notes: notesField.optional(),
     })
     .strict(),

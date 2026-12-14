@@ -35,7 +35,7 @@ import {
   type LocalDateTime,
 } from "@/lib/time"
 
-import type { LeadRow } from "../queries"
+import type { LeadFields } from "../queries"
 import { CallLaterFields } from "./call-later-fields"
 import { DemoContactFields, PriceField } from "./demo-contact-fields"
 import { DemoSentFields } from "./demo-sent-fields"
@@ -53,21 +53,24 @@ const HINT: Record<PopupStatus, string> = {
  * The pop-up for Call later, Demo awaiting, Demo sent, Pending payment and Lost
  * (PRD §4.1). It shows the lead's note, so one step covers the whole call. Closing
  * it without saving changes nothing and counts no call. Save waits for the
- * server, so an error shows here and what was typed isn't lost.
+ * server, so an error shows here and what was typed isn't lost. `hideNote` is
+ * for the admin on a caller's lead, whose note is the caller's (PRD §9.4).
  */
 export function StatusDialog({
   popup,
   timezone,
+  hideNote = false,
   busy,
   onClose,
   onSubmit,
 }: {
   popup: StatusPopup | null
   timezone: string
+  hideNote?: boolean
   /** The lead's status is being saved: the pop-up can't be closed meanwhile. */
   busy: boolean
   onClose: () => void
-  onSubmit: (lead: LeadRow, pick: StatusPick) => Promise<string | null>
+  onSubmit: (pick: StatusPick) => Promise<string | null>
 }) {
   return (
     <ResponsiveDialog
@@ -85,9 +88,10 @@ export function StatusDialog({
           lead={popup.lead}
           status={popup.status}
           timezone={timezone}
+          hideNote={hideNote}
           busy={busy}
           onCancel={onClose}
-          onSubmit={(pick) => onSubmit(popup.lead, pick)}
+          onSubmit={onSubmit}
         />
       )}
     </ResponsiveDialog>
@@ -101,13 +105,15 @@ function StatusForm({
   lead,
   status,
   timezone,
+  hideNote,
   busy,
   onCancel,
   onSubmit,
 }: {
-  lead: LeadRow
+  lead: LeadFields
   status: PopupStatus
   timezone: string
+  hideNote: boolean
   busy: boolean
   onCancel: () => void
   onSubmit: (pick: StatusPick) => Promise<string | null>
@@ -254,22 +260,24 @@ function StatusForm({
             }}
           />
         )}
-        <Field>
-          <FieldLabel htmlFor="status-note">
-            {status === "demo_sent" ? "Lead note" : "Note"}
-          </FieldLabel>
-          <Textarea
-            id="status-note"
-            value={notes}
-            onChange={(event) => setNotes(event.target.value)}
-            rows={3}
-            maxLength={NOTES_MAX}
-            className="min-h-20 max-h-48"
-            placeholder={
-              status === "demo_sent" ? "Add a note about the lead" : "Add a note about the call"
-            }
-          />
-        </Field>
+        {!hideNote && (
+          <Field>
+            <FieldLabel htmlFor="status-note">
+              {status === "demo_sent" ? "Lead note" : "Note"}
+            </FieldLabel>
+            <Textarea
+              id="status-note"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+              rows={3}
+              maxLength={NOTES_MAX}
+              className="min-h-20 max-h-48"
+              placeholder={
+                status === "demo_sent" ? "Add a note about the lead" : "Add a note about the call"
+              }
+            />
+          </Field>
+        )}
         {status === "lost" && (
           <Field>
             <FieldLabel id="lost-reason-label">Reason</FieldLabel>

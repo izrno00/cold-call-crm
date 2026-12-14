@@ -23,9 +23,13 @@ insert into public.lists (id, owner_id, name) values
   ('00000000-0000-0000-0000-000000001002', '00000000-0000-0000-0000-0000000000a1', 'A list'),
   ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked list');
 
+-- What "in a pending transfer" refers to (a foreign key since M6).
+insert into public.transfers (id, from_user, to_user, list_name, lead_count, status_counts) values
+  ('00000000-0000-0000-0000-00000000fa01', '00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000b1', 'RLS transfer', 1, '{"new": 1}');
+
 insert into public.leads (list_id, owner_id, company, place_id, phone_normalized, pending_transfer_id) values
   ('00000000-0000-0000-0000-000000001001', '00000000-0000-0000-0000-0000000000b1', 'B salon', 'rls-place-1', '+385910000001', null),
-  ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked lead', null, null, gen_random_uuid());
+  ('00000000-0000-0000-0000-000000001003', '00000000-0000-0000-0000-0000000000a1', 'A locked lead', null, null, '00000000-0000-0000-0000-00000000fa01');
 
 insert into public.imports (id, owner_id, list_id, file_name, total_rows, imported_count) values
   ('00000000-0000-0000-0000-00000000f001', '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000001001', 'b.csv', 1, 1);
