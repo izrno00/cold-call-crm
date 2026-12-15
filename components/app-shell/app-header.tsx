@@ -1,9 +1,13 @@
+import { RiNotification3Line } from "@remixicon/react"
 import { Suspense } from "react"
 
+import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
+import { getNotifications } from "@/features/notifications/queries"
 import { displayName, getCurrentUser } from "@/lib/auth"
+import { serverNow } from "@/lib/server-now"
 
 import { NotificationBell } from "./notification-bell"
 import { ThemeToggle } from "./theme-toggle"
@@ -16,7 +20,9 @@ export function AppHeader() {
       <Separator orientation="vertical" className="mx-1 h-5" />
       <div className="flex-1" />
       <ThemeToggle />
-      <NotificationBell />
+      <Suspense fallback={<BellFallback />}>
+        <NotificationBellLoader />
+      </Suspense>
       <Suspense fallback={<Skeleton className="size-8 rounded-full" />}>
         <UserMenuLoader />
       </Suspense>
@@ -27,4 +33,33 @@ export function AppHeader() {
 async function UserMenuLoader() {
   const user = await getCurrentUser()
   return <UserMenu user={{ name: displayName(user), role: user.role }} />
+}
+
+async function NotificationBellLoader() {
+  const user = await getCurrentUser()
+  const [initial, now] = await Promise.all([getNotifications(user.id), serverNow()])
+  return (
+    <NotificationBell
+      // Another user on this computer starts with nothing of the one before.
+      key={user.id}
+      userId={user.id}
+      timezone={user.timezone}
+      serverNow={now}
+      initial={initial}
+    />
+  )
+}
+
+function BellFallback() {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label="Notifications"
+      disabled
+      className="disabled:opacity-100"
+    >
+      <RiNotification3Line aria-hidden />
+    </Button>
+  )
 }

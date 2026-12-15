@@ -3,7 +3,15 @@
 import { RiGroupLine, RiSearchLine } from "@remixicon/react"
 import type { RowSelectionState } from "@tanstack/react-table"
 import { useRouter } from "next/navigation"
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+  useTransition,
+} from "react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -73,6 +81,7 @@ export function LeadsView({
   timezone,
   serverNow,
   isAdmin,
+  openLead = null,
   emptyAction,
   children,
 }: {
@@ -91,6 +100,11 @@ export function LeadsView({
   serverNow: number
   /** The admin can also set Demo sent and Sold. Every lead here is their own. */
   isAdmin: boolean
+  /**
+   * The lead a link asked for (`?lead=`); it is in `rows`. An object, because the
+   * server makes a new one for every click, also on the same link again.
+   */
+  openLead?: { id: string } | null
   /** Shown when there are no leads at all (the Import and Add lead buttons). */
   emptyAction?: React.ReactNode
   /** Shown while there is no search, when searching all lists. */
@@ -124,6 +138,11 @@ export function LeadsView({
         ? mergeServerRows(state, serverRows)
         : freshRows(serverRows)
     )
+  }
+  const [opened, setOpened] = useState<{ id: string } | null>(null)
+  if (openLead && openLead !== opened) {
+    setOpened(openLead)
+    setExpandedId(openLead.id)
   }
   // The selection survives paging and sorting, but not another filter.
   if (selection.filter !== filter) setSelection({ filter, leads: new Map() })
@@ -216,6 +235,26 @@ export function LeadsView({
     }
   }
 
+  // Scrolls to the lead a link opened, and drops it from the URL, so a reload
+  // stays on this page. With the router, not `history.replaceState`: the router
+  // would think it is still on that link, and ignore the next click on it.
+  // Effects also run when the user comes back to the page, so each link is
+  // remembered.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const shownLead = useRef<{ id: string } | null>(null)
+  const showLead = useEffectEvent((lead: { id: string }) => {
+    router.replace(href(view), { scroll: false })
+    // Both the table and the cards are there; CSS hides one of them.
+    const rows = rootRef.current?.querySelectorAll(`[data-lead="${CSS.escape(lead.id)}"]`)
+    const visible = [...(rows ?? [])].find((row) => row.getClientRects().length > 0)
+    visible?.scrollIntoView({ block: "start" })
+  })
+  useEffect(() => {
+    if (!opened || shownLead.current === opened) return
+    shownLead.current = opened
+    showLead(opened)
+  }, [opened])
+
   // The same lead can be on two pages (its list, and the search over all
   // lists), so reload the rows when the user comes back to this one. The Leads
   // page already reloads itself (`TransfersSection`).
@@ -283,7 +322,7 @@ export function LeadsView({
       <LeadStatusContext
         value={{ pick: picker.pick, saving: picker.saving, isAdmin }}
       >
-        <div className="flex flex-col gap-4">
+        <div ref={rootRef} className="flex flex-col gap-4">
           <LeadsToolbar
             view={shownView}
             total={total}

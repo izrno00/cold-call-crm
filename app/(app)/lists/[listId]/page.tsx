@@ -13,7 +13,7 @@ import { getImportSummary, listImports } from "@/features/import/queries"
 import { AddLeadButton } from "@/features/leads/components/add-lead-button"
 import { SendingTo } from "@/features/leads/components/lead-sending"
 import { LeadsView } from "@/features/leads/components/leads-view"
-import { queryLeads } from "@/features/leads/queries"
+import { findLeadPage, queryLeads } from "@/features/leads/queries"
 import { ListActionsMenu } from "@/features/lists/components/list-actions-menu"
 import { SentBy } from "@/features/lists/components/sent-by"
 import { formatDate, leadCountLabel } from "@/features/lists/format"
@@ -53,13 +53,18 @@ async function ListContent({
 }: PageProps<"/lists/[listId]">) {
   const { listId } = await params
   const query = await searchParams
-  const view = parseLeadView(query)
+  const urlView = parseLeadView(query)
   const importId = first(query.import)
+  // `?lead=` opens one lead (a notification, the morning email), on its own only:
+  // with a search or filter the lead may not even be among the rows.
+  const leadId = leadViewSearch(urlView) === "" ? first(query.lead) : undefined
 
   const user = await getCurrentUser()
   const list = await getList(listId, user.id)
   if (!list) notFound()
 
+  const leadPage = leadId ? await findLeadPage({ ownerId: user.id, listId }, leadId) : null
+  const view = leadPage ? { ...urlView, page: leadPage } : urlView
   const [{ rows, total }, imports, justImported] = await Promise.all([
     queryLeads({ ownerId: user.id, listId, view }),
     listImports(listId),
@@ -125,6 +130,7 @@ async function ListContent({
         timezone={user.timezone}
         serverNow={await serverNow()}
         isAdmin={user.role === "admin"}
+        openLead={leadId && leadPage ? { id: leadId } : null}
         emptyAction={
           <div className="flex flex-wrap justify-center gap-2">
             <ImportButton listId={list.id} />

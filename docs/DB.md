@@ -1,7 +1,7 @@
 # CallScan: Database Schema (Supabase Postgres)
 
 Last updated: 2026-12-14
-Status: **partly applied.** M0 created all enums, `profiles`, `set_updated_at()`, `is_admin()` and the signup trigger. M1 added `invites`, the onboarding trigger and the timezone guard. M2 task 1 added `lists`, `leads`, the `list_summaries` view and the `leads_classify_guard` trigger. M2 task 3 added `imports`, `find_duplicates` and `import_leads`. M2 task 4 added `merge_lists`. M3 task 1 added `leads.search_key`. M3 task 2 added `delete_leads`. M3 task 3 added `status_changes`, `set_lead_status` and `undo_status_change`. M4 task 1 added `dashboard_daily` and `dashboard_callbacks`. M5 task 1 added `sales`, `commissions` and `commission_payments` with their views and functions. M5 task 3 let the admin set Lost on callers' leads in the queue. M5 task 5 filled in `sales` in `dashboard_daily` and added `dashboard_earnings`. M5 task 6 added `admin_user_stats` and `admin_update_user_settings`. M6 task 1 added `transfers` and the functions to send leads and cancel a transfer. M6 task 2 added `respond_transfer`. Other tables arrive with their milestones. Each migration that implements part of this design must update the relevant section and append to the [Migration log](#9-migration-log).
+Status: **partly applied.** M0 created all enums, `profiles`, `set_updated_at()`, `is_admin()` and the signup trigger. M1 added `invites`, the onboarding trigger and the timezone guard. M2 task 1 added `lists`, `leads`, the `list_summaries` view and the `leads_classify_guard` trigger. M2 task 3 added `imports`, `find_duplicates` and `import_leads`. M2 task 4 added `merge_lists`. M3 task 1 added `leads.search_key`. M3 task 2 added `delete_leads`. M3 task 3 added `status_changes`, `set_lead_status` and `undo_status_change`. M4 task 1 added `dashboard_daily` and `dashboard_callbacks`. M5 task 1 added `sales`, `commissions` and `commission_payments` with their views and functions. M5 task 3 let the admin set Lost on callers' leads in the queue. M5 task 5 filled in `sales` in `dashboard_daily` and added `dashboard_earnings`. M5 task 6 added `admin_user_stats` and `admin_update_user_settings`. M6 task 1 added `transfers` and the functions to send leads and cancel a transfer. M6 task 2 added `respond_transfer`. M7 task 1 added `notifications` with its triggers and the first cron job. Other tables arrive with their milestones. Each migration that implements part of this design must update the relevant section and append to the [Migration log](#9-migration-log).
 
 Read with [PRD.md](PRD.md) (the business rules referenced as §x) and [Tech.md](Tech.md) (the migration workflow).
 
@@ -14,7 +14,7 @@ Conventions:
 - Anything multi-step or permission-sensitive is done by a `security definer` function with `set search_path = ''`, which validates `auth.uid()` and the role itself.
 - `anon` gets no access to any table or function.
 
-Extensions: `pgcrypto` (installed), `citext` (installed in M0, schema `extensions`; usernames, emails), `pg_cron` and `pg_net` (scheduling; installed in M7/M8 when first used), `supabase_vault` (installed, secrets for cron).
+Extensions: `pgcrypto` (installed), `citext` (installed in M0, schema `extensions`; usernames, emails), `pg_cron` (installed in M7 task 1, schema `pg_catalog`), `pg_net` (scheduled HTTP calls; installed when first used), `supabase_vault` (installed, secrets for cron).
 
 ---
 
@@ -30,7 +30,7 @@ Extensions: `pgcrypto` (installed), `citext` (installed in M0, schema `extension
 | `list_source` | `import`, `manual`, `merge`, `transfer` |
 | `transfer_status` | `pending`, `accepted`, `declined`, `cancelled` |
 | `invite_status` | `pending`, `accepted`, `revoked` |
-| `notification_type` | `demo_sent`, `sold`, `payment_recorded`, `transfer_received`, `transfer_accepted`, `transfer_declined`, `audit_finished`, `audit_failed` |
+| `notification_type` | `demo_sent`, `sold`, `lead_lost`, `sale_cancelled`, `payment_recorded`, `transfer_received`, `transfer_accepted`, `transfer_declined`, `queue_new`, `audit_finished`, `audit_failed` (recreated in M7 task 1) |
 | `audit_status` | `queued`, `running`, `done`, `failed` |
 | `audit_step` | `fetch`, `pagespeed`, `ranking`, `analyze`, `finalize` |
 | `audit_rating` | `good`, `average`, `bad` |
@@ -55,12 +55,12 @@ One row per auth user, created by the `on_auth_user_created` trigger. **Email is
 | `timezone` | text | default `'Europe/Zagreb'`. Must be a name in `pg_timezone_names` (trigger `profiles_check_timezone`) |
 | `report_language` | report_language | default `en` |
 | `morning_email_enabled` | boolean | default true |
-| `last_morning_email_on` | date | Prevents duplicate morning emails |
+| `last_morning_email_on` | date | The user's local day of their last morning email, so a day has only one |
 | `audit_daily_limit` | int | default 10, check ≥ 0. Set by the admin, 0 to 1000 (`admin_update_user_settings`). |
 | `ranking_check_allowed` | boolean | default false. Set by the admin. |
 | `created_at`, `updated_at` | timestamptz | |
 
-Column privileges: `authenticated` may update only `username`, `timezone`, `report_language` and `morning_email_enabled` (plus `last_morning_email_on`, written by the service role). Role, active state and audit settings change only through admin RPCs.
+Column privileges: `authenticated` may update only `username`, `timezone`, `report_language` and `morning_email_enabled`. `service_role` can't update the table (and can't read `auth.users`), so `last_morning_email_on` is written only by `mark_morning_email_sent` (§6). Role, active state and audit settings change only through admin RPCs.
 
 Because users write `timezone` directly, the `profiles_check_timezone` trigger rejects any name Postgres doesn't know (error `22023`): one bad value would break the per-user time maths. The app offers the same list (`Intl.supportedValuesOf('timeZone')`; all 418 names were checked against `pg_timezone_names` in M1).
 
@@ -287,20 +287,35 @@ Also `updated_at`. Indexes: `(user_id, paid_on)` and the foreign keys. A trigger
 Indexes: `(to_user) where status = 'pending'`, `(from_user) where status = 'pending'`, `(source_list_id)`. `lists` also has `(transfer_id) where transfer_id is not null`.
 
 ### 2.11 `notifications`
+**Applied (M7 task 1).** One row per person and event. It stores facts, not text: `lib/notifications/` builds the text and the link.
+
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | uuid PK | |
-| `user_id` | uuid FK → profiles | The recipient |
+| `user_id` | uuid FK → profiles, on delete cascade | The recipient |
 | `type` | notification_type | |
-| `title` | text | |
-| `body` | text | |
-| `link` | text | In-app path to open |
-| `lead_id` | uuid FK → leads, on delete set null | |
-| `data` | jsonb | e.g. `{ demo_link }` |
-| `read_at` | timestamptz | |
+| `data` | jsonb, default `{}` | An object (check `notifications_data_object`), by type below |
+| `lead_id` | uuid FK → leads, on delete set null | The lead to open. The notification stays when the lead is deleted |
+| `transfer_id` | uuid FK → transfers, on delete cascade | |
+| `status_change_id` | bigint FK → status_changes, on delete cascade | Set for `demo_sent`, `lead_lost` and `queue_new`. `undo_status_change` deletes the log row, and the notification goes with it |
+| `read_at` | timestamptz, null | Null = unread |
 | `created_at` | timestamptz | |
 
-Index: `(user_id, created_at desc)`, `(user_id) where read_at is null`. Added to the `supabase_realtime` publication.
+| `type` | Written by | Goes to | `data` |
+| --- | --- | --- | --- |
+| `demo_sent` | `status_changes_notify` | the lead's caller | `company, demo_link, follow_up_at` |
+| `lead_lost` | `status_changes_notify` | the lead's caller | `company, lost_reason` |
+| `queue_new` | `status_changes_notify`, when a caller's lead **enters** Demo awaiting or Pending payment | every active admin | `company, username, status, agreed_price` (the price only for Pending payment; a lead can still hold one from an earlier deal) |
+| `sold` | `mark_sold` | the seller | `company, commission, paid` |
+| `sale_cancelled` | `cancel_sale` | the commission's user | `company` |
+| `payment_recorded` | `record_commission_payment`, `pay_all_commissions` (one row for all) | the paid user | `amount, sales`, and `company` if it is one sale |
+| `transfer_received` | `transfers_notify_sent` | the receiver | `username, list_name, whole_list, lead_count` |
+| `transfer_accepted`, `transfer_declined` | `transfers_notify_ended` | the sender | the same |
+| `audit_finished`, `audit_failed` | not yet (M8) | | |
+
+Nobody is told about their own action, and inactive users get nothing. `whole_list` of an answer is copied from the receiver's row, because accepting can delete the list before the transfer is updated.
+
+Indexes: `(user_id, created_at desc)`, `(user_id) where read_at is null`, and one per foreign key (`lead_id`, `transfer_id`, `status_change_id`) where not null. The table is in the `supabase_realtime` publication. Rows older than 90 days are deleted every night (§7).
 
 ### 2.12 `audits`
 The row is both the job and the result (Tech.md §5).
@@ -366,7 +381,7 @@ Added to the `supabase_realtime` publication (progress updates).
 | `commissions` | `user_id = auth.uid()`; admin (one policy) | `mark_sold` only | `update_sale` only | `cancel_sale` only |
 | `commission_payments` | `user_id = auth.uid()`; admin (one policy) | through the payment RPCs (and `mark_sold` when already paid) | `update_commission_payment` | `delete_commission_payment` |
 | `transfers` | `from_user` or `to_user` = me; **admin** also while it holds a lead they can see (so the queue can say "Sending to ana") | through `send_leads` | through `respond_transfer` (the receiver), `cancel_transfer` (the sender) and `deactivate_user` | — |
-| `notifications` | `user_id = auth.uid()` | security-definer functions only | own (`read_at` only) | own |
+| `notifications` | `user_id = auth.uid()` (also for the admin) | triggers and the sales functions only (no insert grant) | own (`read_at` only) | — (only through Undo, a cancelled transfer and the nightly cleanup) |
 | `audits` | owner | through `enqueue_audit` | service role (worker) | owner |
 
 The admin's read policy on `leads` gives the queue, follow-up overview and sold views. The admin still **cannot** write to another user's leads except through `set_lead_status` (Demo sent and Lost), `mark_sold` and `cancel_sale`. `set_lead_status` and `mark_sold` work only on leads in Demo awaiting, Demo sent or Pending payment, or with an open follow-up.
@@ -382,6 +397,8 @@ The admin's read policy on `leads` gives the queue, follow-up overview and sold 
 | `profiles_check_timezone` | `profiles` before insert or update of `timezone` | Rejects names not in `pg_timezone_names` (`22023`) |
 | `set_updated_at` | All tables with `updated_at` | Sets `updated_at = now()` |
 | `leads_classify_guard` | `leads` before insert/update | **Applied (M2 task 1).** Clears `lost_reason` if the status isn't `lost`, and sets `owner_id` to the list's owner. Security invoker: a list the caller can't see reads as missing and the write fails with `42501` "List not found". |
+| `status_changes_notify` | `status_changes` after insert, when the row has a lead and goes to `demo_awaiting`, `pending_payment`, `demo_sent` or `lost` | **Applied (M7 task 1).** Calls `notify_status_change()`: the notifications of §2.11. Only for callers' leads, never the admin's own. |
+| `transfers_notify_sent`, `transfers_notify_ended` | `transfers` after insert (pending) and after update of `status` away from `pending` | **Applied (M7 task 1).** Both call `notify_transfer()`. Sent: tells the receiver. Accepted or declined: marks the receiver's notification read and tells the sender. Cancelled, also by a deactivation: deletes the receiver's notification and tells nobody. |
 | `payments_not_exceed` | `commission_payments` before insert/update | **Applied (M5 task 1).** Locks the commission row, rejects payments whose total would exceed its amount (`22023`), and sets `user_id` from the commission |
 
 ---
@@ -393,15 +410,16 @@ All are `security definer`, `set search_path = ''`, with `execute` revoked from 
 | Function | Who | Purpose |
 | --- | --- | --- |
 | `require_admin() → date`, `money_amount(...)`, `money_day(...)`, `money_note(...)` | no API role | **Applied (M5 task 1).** Helpers of the sales functions, `execute` revoked from everyone. `require_admin` raises `42501` unless the caller is an active admin, and returns today in their timezone. The others check and clean an amount, a day and a note, or raise `22023` with a message the app can show. |
+| `add_notification(p_user, p_type, p_data, p_lead, p_transfer, p_change) → void` | no API role | **Applied (M7 task 1).** Writes one notification (§2.11). Skips an inactive user, and the person who did the action. `security invoker`, because only definer functions (and triggers they fire) call it. The same goes for `notify_status_change()` and `notify_transfer()` (§5). |
 | `is_admin() → boolean` | any | Role check used by policies. **Exception to the definer rule above:** `security invoker` (see §4). |
 | `set_lead_status(p_lead_id uuid, p_status lead_status, p_details jsonb default '{}') → jsonb` | owner / admin | **Applied (M3 task 3, changed in M5 task 3).** **The only way to change a status.** `security definer`; returns `{ change_id, lead }`, where `lead` holds the new status, call and follow-up fields, `notes` and the three contact fields, so the client needn't refetch. The lead row is locked `for update`, so one change runs at a time per lead. **Who:** the owner, or the admin setting `demo_sent` or `lost` on someone else's lead while it is in Demo awaiting, Demo sent or Pending payment, or has an open follow-up. If it isn't there any more: `55000`, "The caller has changed this lead". The admin's pick never changes a caller's `notes` or contact details; those keys are ignored there. A lead that isn't yours reads as missing (`P0002`). **Refused:** `sold` always (`42501`, "use mark_sold"); `demo_sent` by a caller (`42501`); any other status by the admin on someone else's lead (`42501`); any change to a Sold lead or one in a pending transfer (`55000`). **Required details per status** (`22023` when missing or invalid; the messages are plain English because the app shows them): `call_later` needs a future `callback_at`; `demo_awaiting` needs channel and contact; `pending_payment` needs those and `agreed_price` > 0 (at most 9,999,999,999.99, rounded to 2 decimals); `demo_sent` needs an http(s) `demo_link` (no spaces) and may carry `demo_note` (replaced each time, so blank clears it); `lost_reason` is optional and replaced each time (blank = Skip). Demo channel, contact, link and price are **kept from before** when not sent, and a status doesn't clear them; `callback_at` is cleared when leaving `call_later`, `lost_reason` when leaving `lost`. `p_details` may also carry `notes` (replaces the note; trimmed, blank clears it, at most 5,000 characters) and `email` / `facebook_url` / `instagram_url`, written only when the lead's field is empty. **Dial:** `is_dial` = the actor owns the lead and the status isn't `demo_sent` / `sold`; a dial adds 1 to `call_count` and sets `last_call_at` / `last_call_status`. Picking the current status again is another dial. **Follow-up** (the start of a day in the **lead owner's** timezone, not the actor's): `demo_sent` sets it to today + 2 days and `demo_sent_at = now()`; `no_answer` on a lead that has one sets it to tomorrow, or keeps it if that is later; every other status clears it. Saves the previous fields in `previous` and inserts the log row. `execute` for `authenticated` only. |
 | `undo_status_change(p_change_id bigint) → jsonb` | the actor | **Applied (M3 task 3).** `security definer`. Allowed only for the actor's own change that is the **latest on its lead** (by any user), at most **15 seconds** old (the toast shows 10), on a lead that isn't in a pending transfer. Restores `previous` (so the counter and `last_call_*` go back too), deletes the log row, and returns the lead's fields in the same shape as `set_lead_status`'s `lead`. Notes and contact details saved with the pick stay. Refusals are errors whose **message** is the code: `undo_not_found` (`P0002`: not yours, doesn't exist, or already undone), `undo_lead_gone`, `undo_too_late`, `undo_superseded`, `undo_locked` and, since M5 task 1, `undo_sold` (a change to Sold: use `cancel_sale`) (all `55000`). `execute` for `authenticated` only. |
-| `mark_sold(p_lead_id uuid, p_sale_amount numeric, p_commission numeric, p_sold_on date, p_note text, p_commission_paid boolean) → jsonb` | admin | **Applied (M5 task 1).** Like all sales functions it raises `42501` (not an active admin), `P0002` (not found), `55000` (the state refuses) or `22023` (a bad value; the message can be shown). Locks are always taken in the order lead, sale, commission, payment. Own lead: any status, and a commission is refused. A caller's lead: only while in the queue or with an open follow-up, and a commission ≥ 0 is required. Sets `sold` (a non-dial `status_changes` row with `previous`), inserts the `sales` row and the `commissions` row, and with `p_commission_paid` a full payment dated today. Returns `{ sale_id, lead }`. M7 adds the notification. |
+| `mark_sold(p_lead_id uuid, p_sale_amount numeric, p_commission numeric, p_sold_on date, p_note text, p_commission_paid boolean) → jsonb` | admin | **Applied (M5 task 1).** Like all sales functions it raises `42501` (not an active admin), `P0002` (not found), `55000` (the state refuses) or `22023` (a bad value; the message can be shown). Locks are always taken in the order lead, sale, commission, payment. Own lead: any status, and a commission is refused. A caller's lead: only while in the queue or with an open follow-up, and a commission ≥ 0 is required. Sets `sold` (a non-dial `status_changes` row with `previous`), inserts the `sales` row and the `commissions` row, and with `p_commission_paid` a full payment dated today. Returns `{ sale_id, lead }`. Since M7 task 1 it tells the seller, once, also when the commission is already paid. |
 | `update_sale(p_sale_id uuid, p_sale_amount numeric, p_commission numeric, p_sold_on date, p_note text)` | admin | **Applied (M5 task 1).** Replaces all four values. The commission can't go below what is paid, and must be null for the admin's own sale. Keeps `commissions.sold_on` equal. |
-| `cancel_sale(p_sale_id uuid)` | admin | **Applied (M5 task 1).** `55000` while payments exist, or while the lead is in a pending transfer. If the lead was deleted, it only removes the records. Restores the lead from `previous` of its `sold` log row, and deletes that row, the commission and the sale. `undo_status_change` refuses a `sold` change, so this is the only way back. |
+| `cancel_sale(p_sale_id uuid)` | admin | **Applied (M5 task 1).** `55000` while payments exist, or while the lead is in a pending transfer. If the lead was deleted, it only removes the records. Restores the lead from `previous` of its `sold` log row, and deletes that row, the commission and the sale. Since M7 task 1 it tells the commission's user; their Sold notification stays. `undo_status_change` refuses a `sold` change, so this is the only way back. |
 | `sales_totals(p_month date default null) → table(...)` | admin | **Applied (M5 task 1).** `security invoker`, and `42501` for anyone but the admin. `p_month` is any day of the month. Count, revenue, commission, paid and owed of a month's sales, or of all. |
-| `record_commission_payment(p_commission_id uuid, p_amount numeric, p_paid_on date, p_note text)`, `update_commission_payment(...)`, `delete_commission_payment(...)` | admin | **Applied (M5 task 1).** Amount > 0 and at most what is owed. M7 adds the notification to the caller. |
-| `pay_all_commissions(p_user uuid, p_paid_on date, p_note text, p_expected_total numeric) → int` | admin | **Applied (M5 task 1).** One payment per open commission, in one transaction. `55000` if the total owed isn't the expected one. |
+| `record_commission_payment(p_commission_id uuid, p_amount numeric, p_paid_on date, p_note text)`, `update_commission_payment(...)`, `delete_commission_payment(...)` | admin | **Applied (M5 task 1).** Amount > 0 and at most what is owed. Since M7 task 1, recording a payment tells its user; editing or deleting one doesn't. |
+| `pay_all_commissions(p_user uuid, p_paid_on date, p_note text, p_expected_total numeric) → int` | admin | **Applied (M5 task 1).** One payment per open commission, in one transaction. `55000` if the total owed isn't the expected one. Since M7 task 1 it sends one notification with the total. |
 | `find_duplicates(p_place_ids text[], p_phones text[]) → table(key text, kind text, list_name text, owner_username text)` | any active user | **Applied (M2 task 3).** A team-wide duplicate check that returns only the match info, never lead data: one row per matched key (`kind` = `place_id` or `phone`), preferring the caller's own lead, then the newest. At most 2,000 keys of each kind (`22023`). |
 | `import_leads(p_target jsonb, p_file_name text, p_rows jsonb, p_skipped jsonb, p_total int) → jsonb` | any active user | **Applied (M2 task 3).** `p_target` is `{"mode":"new","name":…}` (creates a `source = import` list) or `{"mode":"existing","list_id":…}` (the caller's own list, locked `for update`; `42501` if not theirs, `55000` if it has a lead in a pending transfer). Inserts only the template fields from `p_rows` (`jsonb_to_recordset`; status, counters and owner can't be passed), with `owner_id = auth.uid()`, status `new` and `created_at = now() + n µs` so leads keep the file's row order. Inserts the `imports` row with counts from the `p_skipped` reasons. Checks: `p_rows + p_skipped = p_total ≤ 2000`, known skip reasons, a non-blank file name and list name (`22023`). One transaction. Returns `{ list_id, import_id }`. The Server Action re-maps and re-checks every row before calling it. |
 | `delete_leads(p_ids uuid[]) → uuid[]` | owner | **Applied (M3 task 2).** **`security invoker`**, so the existing delete policy decides: only the caller's own leads without a pending transfer go, and the admin can't delete a caller's lead. Takes 1–2,000 ids (else `22023`; an RPC because that many ids don't fit in a URL, and for one transaction). Ids that don't exist, belong to someone else or are locked are skipped without an error. Returns the ids that were really deleted, so the app can drop exactly those rows. `execute` for `authenticated` only. |
@@ -421,7 +439,8 @@ All are `security definer`, `set search_path = ''`, with `execute` revoked from 
 | `deactivation_preview(p_user uuid) → jsonb` | admin | **M5 task 8.** `stable`. `{ lists, leads, demo_awaiting, demo_sent, pending_payment, call_later, owed }`. `demo_sent` is every open follow-up, also after a No answer, as in the queue. Like the next two it works only on callers who finished onboarding: `P0002` for an unknown user or one without a username, `22023` for an admin. |
 | `deactivate_user(p_user uuid, p_leads_action text) → void` | admin | **M5 task 8, changed in M6 task 1.** One transaction. First, every pending transfer to or from the user is cancelled and its leads unlocked. **`move`:** the lists get the admin as owner and the name "[username] – [name]" (cut to 100 characters), then their leads and imports follow. A follow-up keeps its **day**: it is moved to the start of that day in the admin's timezone. **`delete`:** the lists go, with their leads, and all the user's imports. Any other action is `22023`. Then `is_active = false`, `deactivated_at = now()`; `55000` if already inactive. Calls, sales, commissions and payments are never touched. Locks the profile (`for no key update`), then the transfers, then the lists in id order, like `merge_lists`. The Server Action also bans the auth user. |
 | `reactivate_user(p_user uuid) → void` | admin | **M5 task 8.** `is_active = true`, `deactivated_at = null`; `55000` if already active. The leads don't come back. The Server Action lifts the ban first. |
-| `morning_email_recipients() → table(user_id, email, timezone, items jsonb)` | service | Users whose local time is 08:xx, who have the email enabled, haven't been emailed today, and have something to list |
+| `morning_email_recipients(p_now timestamptz default now()) → table(user_id, email, username, timezone, local_day, overdue_total, overdue, callbacks_total, callbacks, follow_ups_total, follow_ups, queue_demo, queue_payment)` | service | **Applied (M7 task 2).** `stable`. One row per user who gets the morning email now: active, onboarded, the switch on, the local clock says 08:xx, no email on that local day yet, and something to list. The sections follow §2.5 "Reminders", on the user's **own** leads only: `overdue` (callbacks that have passed, also earlier today, and overdue follow-ups), `callbacks` (the rest of today), `follow_ups` (due, not overdue). Each has its total and a jsonb array of the first 10, oldest first: `{ lead_id, list_id, company, phone, kind: "callback" \| "follow_up", at }`. `queue_demo` / `queue_payment` are the leads in Demo awaiting and Pending payment (the same ones as the sidebar's number); null for a caller, and for an admin reason enough for an email. `p_now` is for the tests |
+| `mark_morning_email_sent(p_user uuid, p_day date) → void` | service | **Applied (M7 task 2).** Sets `last_morning_email_on`. Called after Resend took the email, with the `local_day` from above |
 
 ---
 
@@ -429,17 +448,18 @@ All are `security definer`, `set search_path = ''`, with `execute` revoked from 
 
 | Job name | Schedule | Command |
 | --- | --- | --- |
+| `notifications-cleanup` | `30 3 * * *` (UTC) | **Applied (M7 task 1).** `delete from public.notifications where created_at < now() - interval '90 days'` |
 | `audit-worker-tick` | `* * * * *` | `net.http_post` to `{app_url}/api/audits/worker` with `Authorization: Bearer {cron_secret}`, both read from `vault.decrypted_secrets` |
-| `morning-email` | `0 * * * *` | `net.http_post` to `{app_url}/api/cron/morning-email` (same auth) |
+| `morning-email` | `0,15 * * * *` | **Not scheduled yet**: the owner runs `supabase/setup/morning_email_cron.sql` at go-live. `net.http_post` to `{app_url}/api/cron/morning-email` (same auth, 60 s timeout). The run at :15 only catches what failed at :00 |
 
 ---
 
 ## 8. Seed / one-time setup
 
-1. Supabase Auth settings, URL configuration and email templates: follow [supabase/templates/README.md](../supabase/templates/README.md) (sign-up off, secure email change off, min password 8, 24 h links, redirect URLs, the three templates). SMTP (Resend) comes in M7.
+1. Supabase Auth settings, URL configuration and email templates: follow [supabase/templates/README.md](../supabase/templates/README.md) (sign-up off, secure email change off, min password 8, 24 h links, redirect URLs, the three templates), and custom SMTP through Resend (§4 there, M7).
 2. Create the owner's account (Supabase dashboard → Authentication → Users → Add user → Create new user, with "Auto confirm" on; this works while public sign-up is off). The trigger creates the `profiles` row; the M0 migration also backfilled any users created before it. Then:
    `update public.profiles set role = 'admin', username = '<username>' where id = '<owner auth uid>';`
-3. Store the Vault secrets `app_url` and `cron_secret`. Schedule the cron jobs.
+3. At go-live, when the app has its live address: run [supabase/setup/morning_email_cron.sql](../supabase/setup/morning_email_cron.sql) with the two values filled in (in the SQL editor only, never in the file). It stores `app_url` and `cron_secret` in Vault and schedules `morning-email`. It can be run again when a value changes. `notifications-cleanup` is scheduled by its migration.
 
 ---
 
@@ -467,3 +487,5 @@ Append one row per applied migration (newest last).
 | 16 | `20261213140000_deactivate_user.sql` | 2026-12-13 | M5 task 8: new functions `deactivation_preview`, `deactivate_user` and `reactivate_user` (§6), all `security definer`, `search_path = ''`, `execute` for `authenticated` only. No table changes. The file inserts its own history row. RLS script: `supabase/tests/m5_task8_deactivate_rls.sql` (39 checks), all PASS on the real database. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). Advisors: lint 0029 for the three new functions (intended, like the other RPCs), nothing else new |
 | 17 | `20261214100000_transfers.sql` | 2026-12-14 | M6 task 1: table `transfers` (§2.10; RLS on, one select policy, `authenticated` has SELECT only), the foreign keys `leads.pending_transfer_id` and `lists.transfer_id` with their indexes, and the functions `send_preview` (`security invoker`), `send_leads`, `cancel_transfer` (`security definer`, `execute` for `authenticated` only) and `release_transfer` (internal). `deactivate_user` is replaced (same signature and grants): it cancels the user's pending transfers first. The file inserts its own history row. RLS script: `supabase/tests/m6_task1_transfers_rls.sql` (72 checks), all PASS on the real database. Seven older scripts (`m2_task1`, `m2_task3`, `m2_task4`, `m3_task2`, `m3_task3`, `m5_task1`, `m5_task3`) now insert a transfer before they lock a lead, because of the new foreign key; they and `m5_task8_deactivate_rls.sql` are all PASS too. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). Advisors: lint 0029 for `send_leads` and `cancel_transfer` (intended, like the other RPCs) and "unused index" notices for three new indexes, nothing else new. Test data: `supabase/tests/m6_seed.sql`, removed with `m6_seed_cleanup.sql` |
 | 18 | `20261214110000_respond_transfer.sql` | 2026-12-14 | M6 task 2: new function `respond_transfer` (§6), `security definer`, `search_path = ''`, `execute` for `authenticated` only. No table changes. The file inserts its own history row. RLS script: `supabase/tests/m6_task2_respond_rls.sql` (54 checks), all PASS on the real database. All 14 RLS scripts (M2–M6, 590 checks) were also run against a local database built from the 18 migrations: all PASS. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). Advisors: lint 0029 for the new function (intended, like the other RPCs), nothing else new |
+| 19 | `20261214120000_notifications.sql` | 2026-12-14 | M7 task 1: `notification_type` is recreated with three more values (no column used it); table `notifications` (§2.11; RLS on, own rows only, `authenticated` has SELECT and UPDATE of `read_at`), added to the `supabase_realtime` publication; `add_notification`, `notify_status_change` and `notify_transfer` (internal, no API role) with three triggers (§5). `mark_sold`, `cancel_sale`, `record_commission_payment` and `pay_all_commissions` are replaced (same signatures and grants) and now write a notification. Installs `pg_cron` and schedules `notifications-cleanup` (§7). The file inserts its own history row. RLS script: `supabase/tests/m7_task1_notifications_rls.sql` (73 checks). It and the older `m3_task3`, `m5_task1`, `m5_task3`, `m5_task8`, `m6_task1` and `m6_task2` scripts are all PASS on a local database built from the 19 migrations; the owner ran them on the real one and reported no failures. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). Advisors: nothing new. Test data: `supabase/tests/m7_seed.sql`, removed with `m7_seed_cleanup.sql` |
+| 20 | `20261214130000_morning_email.sql` | 2026-12-14 | M7 task 2: installs `pg_net` (schema `extensions`); new functions `morning_email_recipients` and `mark_morning_email_sent` (§6), both `security definer`, `search_path = ''`, `execute` for `service_role` only. No table changes, and no job: that is made at go-live (§7). The file inserts its own history row. RLS script: `supabase/tests/m7_task2_morning_email.sql` (46 checks), all PASS on a local database built from the 20 migrations; the owner ran it on the real one and reported no failures. Applied by the owner in the SQL editor; checked afterwards through MCP (read only). Advisors: nothing new. Test leads: `supabase/tests/m7_email_seed.sql`, removed with `m7_seed_cleanup.sql` |

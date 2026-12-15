@@ -280,8 +280,10 @@ export function LeadsDataTable({
           {table.getRowModel().rows.map((row) => (
             <Fragment key={row.id}>
               <TableRow
+                data-lead={row.id}
                 data-state={row.getIsSelected() ? "selected" : undefined}
-                className="cursor-pointer"
+                // Below the sticky header when a link scrolls here.
+                className="scroll-mt-18 cursor-pointer"
                 onClick={(event) => {
                   // Clicks inside a menu or dialog bubble up through portals.
                   if (!event.currentTarget.contains(event.target as Node)) return

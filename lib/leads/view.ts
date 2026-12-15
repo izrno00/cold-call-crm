@@ -112,6 +112,14 @@ export function leadViewSearch(view: LeadView): string {
   return search ? `?${search}` : ""
 }
 
+/**
+ * The link that opens one lead in its list: the page finds the lead's page in the
+ * table, expands it, and then drops `lead` from the URL.
+ */
+export function leadHref(listId: string, leadId: string): string {
+  return `/lists/${listId}?lead=${leadId}`
+}
+
 export type ViewChange = Partial<Omit<LeadView, "page" | "shift">>
 
 /** Changes the filter, search or sort, which always goes back to page 1. */

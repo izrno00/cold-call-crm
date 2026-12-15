@@ -135,7 +135,13 @@ export function ReportLanguagePicker({
   )
 }
 
-export function MorningEmailSwitch({ initial }: { initial: boolean }) {
+export function MorningEmailSwitch({
+  initial,
+  isAdmin,
+}: {
+  initial: boolean
+  isAdmin: boolean
+}) {
   const [checked, save, pending] = useSavedValue(
     initial,
     (morning_email_enabled: boolean) => ({ morning_email_enabled })
@@ -148,7 +154,9 @@ export function MorningEmailSwitch({ initial }: { initial: boolean }) {
           Morning summary email
         </FieldLabel>
         <FieldDescription>
-          At 8:00 your time: today&apos;s callbacks and follow-ups due.
+          {isAdmin
+            ? "At 8:00 your time, on days with callbacks, follow-ups or leads in the queue."
+            : "At 8:00 your time, on days with callbacks or follow-ups."}
         </FieldDescription>
       </FieldContent>
       <Switch

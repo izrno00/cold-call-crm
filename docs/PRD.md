@@ -1,6 +1,6 @@
 # CallScan: Product Requirements (PRD)
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 Status: approved baseline. This file is the source of truth for **what** to build. [Tech.md](Tech.md) covers **how**, and [DB.md](DB.md) covers the data model.
 
 Sources, in order of authority (later items lose on conflict):
@@ -156,8 +156,10 @@ Owner decisions, 2026-12-11:
 
 - **Invite-only.** Public sign-up is turned off. The admin enters an email on the Invites page, and the invitee gets an email link that opens a page to set a **username** and **password**. The email is verified by the invite link itself.
   - Invite links last **24 hours** and work once. The admin can **resend** a pending invite (a fresh link) or **revoke** it (the account the invite created is deleted, so the link stops working; only possible before onboarding is finished).
+  - **Links in account emails** (invite, password reset, email change) open a page with a **Continue** button. Only the button uses up the one-time link, so a mail scanner that opens links can't (owner, 2026-12-14; M7). The page's title says what the link is for ("Join CallScan", "Reset your password", "Confirm your new email").
   - **Invites always create callers.** Making someone an admin is a manual SQL step (DB.md §8).
   - Anyone signed in without a username is always sent to the onboarding page.
+- Account emails come from `CallScan <noreply@ivanzrno.me>`, sent through Resend, so they reach any address (M7).
 - **Login** with email and password. **Password reset** by email. No Google or other social login.
   - Errors never reveal whether an email has an account: login says "Wrong email or password", and "Forgot password" always says "If an account exists for that email, we sent a reset link". One exception: a **deactivated** account's message (below) shows with any password, because Supabase checks the block before the password. Accepted, so that the user knows whom to contact.
 - **Passwords:** at least 8 characters, no other rules, with a show/hide toggle. Changing the password in Settings asks for the current one and signs out other devices; so does setting a new one from a reset link.
@@ -435,22 +437,43 @@ A lead leaves its tab as soon as it is handled, and Undo (10 seconds, not for So
 
 ### 11.1 In-app bell
 
+Details below were confirmed by the owner on 2026-12-14 (M7 Q&A).
+
 A bell in the header with an unread count. Events:
 - **Demo sent** on one of your leads (with the demo link)
-- **Sold** on one of your leads
+- **Sold** on one of your leads, with your commission
+- **Lost**, when the admin marks one of your leads Lost, with the reason
+- **Sale cancelled** on one of your leads
 - **Commission payment recorded** for you
 - **Leads received** (pending transfer), **transfer declined** / **accepted**
 - **Audit finished / failed** (only for audits that ran in the background)
 - **New in the queue** (admin only): a caller set Demo awaiting or Pending payment (owner, 2026-12-13)
 
-Clicking a notification opens the related lead, list or page and marks it as read. There is also a **Mark all read** action. New notifications appear live, without a page reload.
+Rules:
+- **Undo** of a status removes its notification. Demo awaiting or Pending payment picked again on a lead that already has that status gives no second one. A demo sent again does, because its link may have changed.
+- **Money is grouped:** Sold with "Commission already paid" is one notification, and so is Pay all owed (with the total). Editing or deleting a payment, or changing a sale, gives none.
+- When a sender cancels a transfer, the receiver's "Leads received" disappears.
+- **Clicking** a notification marks it as read and opens:
+  - Demo sent, Sold, Lost, sale cancelled: the lead in its list, expanded
+  - Payment: the Payments page
+  - Leads received: the waiting transfer on the Leads page
+  - Transfer accepted or declined: the list that was sent, or the Leads page if it's gone or only selected leads were sent
+  - New in the queue: the matching queue tab
+- If the lead has been deleted or sent on, its notification stays readable but can't be opened.
+- New notifications appear live, without a page reload, with a small toast. No sound and no browser push notifications.
+- The bell shows the latest 20, with **Show more** and **Mark all read**. There is no separate page. Notifications are deleted after 90 days.
 
 ### 11.2 Morning summary email
 
-- One email per user per day at **08:00 Europe/Zagreb**, sent only if there is something to list:
+Details below were confirmed by the owner on 2026-12-14 (M7 Q&A).
+
+- One email per user per day at **08:00 in the user's own timezone**, weekends included, sent **only if there is something to list**:
+  - **Overdue** callbacks and follow-ups; they come back every day until they're handled
   - today's callbacks (with times)
-  - follow-ups due today
-  - **overdue callbacks** from earlier days (and overdue follow-ups)
+  - follow-ups due
+- Each item shows the company, the phone, the time or due day, and a link to the lead. At most 10 per section, then "and 5 more". Notes and prices are left out.
+- **The admin's email** also says how many leads wait in the queue ("4 leads wait for a demo, 2 for payment"), and is sent if that is all there is. Callers' overdue follow-ups aren't in it.
+- Emails are in English and come from `CallScan <noreply@ivanzrno.me>`, as do the account emails ([§5](#5-accounts-and-authentication)).
 - Users switch it on or off in **Settings** (default on).
 - Demo sent and Sold are **not** emailed; they go to the bell only.
 
@@ -569,7 +592,7 @@ Agents: **tick items as they're finished** (`[x]`) and add a short note if somet
 ### M0: Foundation
 Detailed plan: [tasks/M0-foundation.md](../tasks/M0-foundation.md).
 - [x] Theme provider (next-themes, dark default), fonts, app metadata ("CallScan")
-- [x] App shell: sidebar navigation (Dashboard, Lists, Web Audit, Payments, Admin*), header with the notification bell and the user menu, mobile nav. The bell is UI only until M7. The sidebar's open/collapsed state isn't restored after reload (reading its cookie would make the whole shell dynamic).
+- [x] App shell: sidebar navigation (Dashboard, Lists, Web Audit, Payments, Admin*), header with the notification bell and the user menu, mobile nav. The bell works since M7. The sidebar's open/collapsed state isn't restored after reload (reading its cookie would make the whole shell dynamic).
 - [x] Supabase clients (server, browser, admin) and `proxy.ts` session refresh and auth redirects. **Pulled forward from M1:** a bare email + password login page and Log out, so the shell can be used.
 - [x] Status and badge colour tokens in `globals.css`
 - [x] Base migration: extensions, enums, `profiles`, helper functions (`is_admin()`). Only `citext` is installed now; `pg_cron` and `pg_net` come with M7/M8. `is_admin()` is `security invoker` (see DB.md).
@@ -577,7 +600,7 @@ Detailed plan: [tasks/M0-foundation.md](../tasks/M0-foundation.md).
 
 ### M1: Auth and accounts
 - [x] Login, password reset, set-new-password pages (a bare login already exists from M0; M1 finishes it). Email links land on `/auth/confirm` (token-hash flow), using the templates in `supabase/templates/`.
-- [x] Admin invite flow (invite email → onboarding page: username and password), with resend and revoke. The one-time Supabase dashboard setup in [supabase/templates/README.md](../supabase/templates/README.md) is done for this project (2026-12-12). Until Resend SMTP (M7), Supabase's built-in mailer only delivers to members of the Supabase organization, about 2 emails an hour.
+- [x] Admin invite flow (invite email → onboarding page: username and password), with resend and revoke. The one-time Supabase dashboard setup in [supabase/templates/README.md](../supabase/templates/README.md) is done for this project (2026-12-12). Supabase's built-in mailer only delivered to members of the Supabase organization (about 2 emails an hour); M7 task 3 replaces it with Resend SMTP (README §4).
 - [x] Settings page (username, email, password, preferences, logout)
 - Detailed plan: [tasks/M1-auth-accounts.md](../tasks/M1-auth-accounts.md). Deactivate user **moved to M5** (owner, 2026-12-11), since it needs the Users page and leads.
 
@@ -621,9 +644,10 @@ Detailed plan: [tasks/M6-sending-leads.md](../tasks/M6-sending-leads.md) (2 task
 - [x] Pending transfers: accept, decline, cancel; "Sent by" label (M6 task 2)
 
 ### M7: Notifications and email
-- [ ] Notifications table, bell with realtime updates (incl. Demo sent, Sold and payments from M5, and new queue items for the admin)
-- [ ] Morning summary email (hourly cron, 08:00 local) and settings toggle
-- [ ] Auth emails through custom SMTP
+Detailed plan: [tasks/M7-notifications-email.md](../tasks/M7-notifications-email.md) (3 tasks, one session each, one per item below). The app isn't live yet, so M7 ends with a go-live checklist.
+- [x] Notifications table, bell with realtime updates (incl. Demo sent, Sold and payments from M5, and new queue items for the admin) (M7 task 1)
+- [x] Morning summary email (08:00 local) and settings toggle (M7 task 2). The cron job is scheduled at go-live with `supabase/setup/morning_email_cron.sql`
+- [x] Auth emails through custom SMTP (Resend), and the Continue page for email links (M7 task 3). Resend SMTP is set up in Supabase (2026-12-15). The go-live checklist is in Tech.md §12
 
 ### M8: Web audit
 - [ ] Audit job table and the worker route (fetch → PageSpeed → AI → save)

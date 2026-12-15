@@ -106,7 +106,10 @@ async function SavedPreferences() {
       <FieldSeparator />
       <ReportLanguagePicker initial={settings.reportLanguage} />
       <FieldSeparator />
-      <MorningEmailSwitch initial={settings.morningEmailEnabled} />
+      <MorningEmailSwitch
+        initial={settings.morningEmailEnabled}
+        isAdmin={settings.isAdmin}
+      />
     </>
   )
 }

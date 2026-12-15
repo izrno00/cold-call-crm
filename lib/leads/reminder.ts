@@ -30,6 +30,11 @@ function shortDay(date: string): string {
   return `${day} ${MONTHS[month - 1]}`
 }
 
+/** "16 Dec": the day of an instant in a timezone. */
+export function shortDayIn(instant: Date, timeZone: string): string {
+  return shortDay(toLocalDateTime(instant, timeZone).date)
+}
+
 /** Calendar days a follow-up stays due, the due day included (PRD §4.4). */
 export const FOLLOW_UP_DUE_DAYS = 3
 
@@ -72,8 +77,7 @@ export function leadReminder(lead: Lead, now: Date, timeZone: string): Reminder 
   if (lead.follow_up_at) {
     const state = followUpState(lead.follow_up_at, now, timeZone)
     if (state !== "upcoming") return { state, text: `Follow-up ${state}` }
-    const { date } = toLocalDateTime(new Date(lead.follow_up_at), timeZone)
-    return { state, text: `Follow-up ${shortDay(date)}` }
+    return { state, text: `Follow-up ${shortDayIn(new Date(lead.follow_up_at), timeZone)}` }
   }
   if (lead.status !== "call_later" || !lead.callback_at) return null
 

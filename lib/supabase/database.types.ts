@@ -484,6 +484,72 @@ export type Database = {
           },
         ]
       }
+      notifications: {
+        Row: {
+          created_at: string
+          data: NonNullable<Json>
+          id: string
+          lead_id: string | null
+          read_at: string | null
+          status_change_id: number | null
+          transfer_id: string | null
+          type: Database["public"]["Enums"]["notification_type"]
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          lead_id?: string | null
+          read_at?: string | null
+          status_change_id?: number | null
+          transfer_id?: string | null
+          type: Database["public"]["Enums"]["notification_type"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          data?: NonNullable<Json>
+          id?: string
+          lead_id?: string | null
+          read_at?: string | null
+          status_change_id?: number | null
+          transfer_id?: string | null
+          type?: Database["public"]["Enums"]["notification_type"]
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "notifications_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_status_change_id_fkey"
+            columns: ["status_change_id"]
+            isOneToOne: false
+            referencedRelation: "status_changes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_transfer_id_fkey"
+            columns: ["transfer_id"]
+            isOneToOne: false
+            referencedRelation: "transfers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           audit_daily_limit: number
@@ -842,6 +908,17 @@ export type Database = {
       }
     }
     Functions: {
+      add_notification: {
+        Args: {
+          p_change?: number
+          p_data: Json
+          p_lead?: string
+          p_transfer?: string
+          p_type: Database["public"]["Enums"]["notification_type"]
+          p_user: string
+        }
+        Returns: undefined
+      }
       admin_update_user_settings: {
         Args: {
           p_audit_daily_limit: number
@@ -929,6 +1006,10 @@ export type Database = {
         Returns: Json
       }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      mark_morning_email_sent: {
+        Args: { p_day: string; p_user: string }
+        Returns: undefined
+      }
       mark_sold: {
         Args: {
           p_commission: number
@@ -953,6 +1034,24 @@ export type Database = {
         Returns: string
       }
       money_note: { Args: { p_note: string }; Returns: string }
+      morning_email_recipients: {
+        Args: { p_now?: string }
+        Returns: {
+          callbacks: Json
+          callbacks_total: number
+          email: string
+          follow_ups: Json
+          follow_ups_total: number
+          local_day: string
+          overdue: Json
+          overdue_total: number
+          queue_demo: number
+          queue_payment: number
+          timezone: string
+          user_id: string
+          username: string
+        }[]
+      }
       pay_all_commissions: {
         Args: {
           p_expected_total: number
@@ -1066,10 +1165,13 @@ export type Database = {
       notification_type:
         | "demo_sent"
         | "sold"
+        | "lead_lost"
+        | "sale_cancelled"
         | "payment_recorded"
         | "transfer_received"
         | "transfer_accepted"
         | "transfer_declined"
+        | "queue_new"
         | "audit_finished"
         | "audit_failed"
       report_language: "en" | "hr"
@@ -1230,10 +1332,13 @@ export const Constants = {
       notification_type: [
         "demo_sent",
         "sold",
+        "lead_lost",
+        "sale_cancelled",
         "payment_recorded",
         "transfer_received",
         "transfer_accepted",
         "transfer_declined",
+        "queue_new",
         "audit_finished",
         "audit_failed",
       ],

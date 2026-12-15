@@ -37,8 +37,10 @@ export function LeadCard({
 }) {
   return (
     <li
+      data-lead={lead.id}
       className={cn(
-        "flex items-start gap-3 rounded-3xl border p-4",
+        // Below the sticky header when a link scrolls here.
+        "flex scroll-mt-18 items-start gap-3 rounded-3xl border p-4",
         selected && "bg-muted"
       )}
       onClick={(event) => {

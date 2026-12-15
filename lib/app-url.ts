@@ -9,7 +9,7 @@ export function appUrl(): string {
 
 /**
  * Where Supabase email links land. The templates in supabase/templates append
- * `?token_hash=…&type=…`, and app/auth/confirm/route.ts verifies them.
+ * `?token_hash=…&type=…`, and app/(auth)/auth/confirm/page.tsx shows a Continue button that verifies them.
  */
 export function authConfirmUrl(): string {
   return `${appUrl()}/auth/confirm`

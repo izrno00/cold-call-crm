@@ -36,7 +36,7 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 | `date-fns`, `@date-fns/tz` | Day and clock-time math in a user's timezone (`lib/time.ts`: `TZDate`, `startOfDay`, `addDays`). Display formatting stays with `Intl` (`lib/format-date.ts`). `react-day-picker` v10 (the shadcn `calendar`) also uses them. | M3 ✅ |
 | `recharts` (3.8) | Installed by the shadcn `chart` component. Used for the dashboard's comparison graph. | M4 ✅ |
 | `sonner` | Installed by the shadcn `sonner` component (toasts, later the Undo toast) | M1 ✅ (pulled forward from M3) |
-| `resend` | Morning email | M7 |
+| `resend` (6) | Morning email (`lib/email/resend.ts`) | M7 ✅ |
 | `@anthropic-ai/sdk` | Web audit AI | M8 |
 | `cheerio` | Parsing fetched HTML in the audit worker | M8 |
 | `vitest` (dev) | Unit tests for pure logic (`npm test` = `vitest run`; tests sit next to the code as `lib/*.test.ts`) | M1 ✅ (pulled forward from M2) |
@@ -61,8 +61,8 @@ app/
   (auth)/                    # card pages, minimal layout
     login/  forgot-password/ # public (signed-in users are sent to /dashboard)
     reset-password/  onboarding/   # need a session (from an email link); onboarding = invite landing
+    auth/confirm/            # email links land here: a Continue button; only its POST (confirmEmailLink) uses the token (M7)
   auth/
-    confirm/route.ts         # email links: verifyOtp(token_hash, type) → session → destination by type
     signout/route.ts         # clears a session whose account was deleted or deactivated (?reason=deactivated → the login page says so)
   (app)/                     # signed-in shell: sidebar + header (bell, user menu)
     layout.tsx               # also mounts <FlashToast> (?toast= messages after redirects)
@@ -77,7 +77,7 @@ app/
     dev/tokens/              # dev-only badge colour preview (404 in production)
   api/
     audits/worker/route.ts   # background audit step runner (secret-protected)
-    cron/morning-email/route.ts
+    cron/morning-email/route.ts   # POST, secret-protected: sends the morning summary (called by pg_cron)
 components/
   ui/                        # shadcn-generated — do not hand-edit
   app-shell/                 # sidebar (nav-main, nav-admin, nav-items, use-waiting-count for Queue's number), header, theme toggle, bell, user menu
@@ -110,6 +110,7 @@ lib/
   action-result.ts           # ActionResult<T> = { ok: true, data } | { ok: false, error, field? }
   app-url.ts                 # appUrl(), authConfirmUrl() (server-only)
   auth-errors.ts             # Supabase Auth error code → plain message, and the deactivated-account message (tested)
+  email-link.ts              # /auth/confirm: link types, fixed destination and title per type, link_invalid path (tested, M7)
   safe-next-path.ts  username.ts  timezones.ts  relative-time.ts   # pure, tested
   money.ts  money-input.ts  months.ts   # pure, tested: formatMoney(); an amount as typed ↔ a number (M5); months `2026-12` for pages with a month filter (M5)
   status.ts                  # lead status / website kind labels, admin-only and positive-answer sets
@@ -140,6 +141,7 @@ lib/
                              #   form.ts (Add/Edit lead form ↔ columns on top of mapRow, contact-field cleaning), status-details.ts (which status fields the expanded view shows),
                              #   status-pick.ts (a status pick → `set_lead_status` details, demo-contact defaults, price and demo-link parsing, the optimistic row patch of a quick pick),
                              #   reminder.ts (the callback or follow-up line under the status badge: upcoming, due, overdue)
+  notifications/             # pure, tested (M7): describe.ts (a notification's type and `data` → its two lines of text), target.ts (the page it opens, or null, and the demo link)
   sales/                     # pure, tested (M5): view.ts (the Sales page's month and page in the URL, without the defaults)
   payments/                  # pure, tested (M5): view.ts (the caller's Payments page: the page of each table in the URL), totals.ts (adding up commissions, in cents)
   paging.ts                  # parsePage() and pagesFor(): the page number from the URL and the number of pages
@@ -156,18 +158,20 @@ lib/
   time.ts                    # user-timezone helpers, tested incl. both daylight-saving changes: start of day, add days, day + time ↔ UTC, the Call later quick picks and default time (M3)
   money.ts                   # formatMoney(): EUR in hr-HR, tested
   audit/                     # fetcher, pagespeed, serp, claude prompt + schema, pipeline steps
-  email/                     # Resend client + morning summary template
+  email/                     # M7: morning-summary.ts (pure, tested: a row of `morning_email_recipients` → subject, HTML and text; its zod schema),
+                             #   resend.ts (server-only: createEmailSender(), with an idempotency key; returns error codes only)
 proxy.ts                     # session refresh + auth redirects (Next 16 "proxy", formerly middleware)
 supabase/
   migrations/                # SQL migrations, timestamped, mirrored in DB.md "Migration log"
-  tests/                     # RLS scripts (never commit, PASS/FAIL lines) and the M4 test data, all run by the owner in the SQL editor
+  tests/                     # RLS scripts (never commit, PASS/FAIL lines) and test data for the browser checks (`mN_seed.sql` with its cleanup), all run by the owner in the SQL editor
   templates/                 # Auth email templates + README with the one-time dashboard checklist
+  setup/                     # SQL the owner runs once at go-live, with values that must not be in the repo (morning_email_cron.sql)
 ```
 
 Conventions:
 - **Server code by default.** Add `'use client'` only to interactive leaf components (dropdowns, forms, tables, charts).
 - On a dynamic route (`/lists/[listId]`) the app shell is prerendered without a known pathname, so every client component that calls `usePathname()` (e.g. `NavMain`) must sit inside `<Suspense>`. Don't use `SidebarMenuSkeleton` in such a fallback: it calls `Math.random()` and fails the build.
-- Modules that touch secrets (`lib/supabase/admin.ts`, `lib/audit/*`, `lib/email/*`) start with `import 'server-only'`.
+- Modules that touch secrets (`lib/supabase/admin.ts`, `lib/audit/*`, `lib/email/resend.ts`) start with `import 'server-only'`.
 - Pure logic (CSV mapping, classifier, phone, hours, period math) lives in `lib/` with no framework imports, and has Vitest tests.
   - Modules that the tests run import each other with **relative paths**, not `@/`. There's no `vitest.config`, so the `@/` alias doesn't resolve in tests (type-only `@/` imports are fine, since they're erased).
   - `lib/csv` is shared by the browser (import preview) and the server (the import action runs `mapRow` again), so it must stay free of `server-only` and Node APIs.
@@ -212,7 +216,10 @@ Conventions:
 - **Sidebar items that depend on the role** stream in through a gate in `app-sidebar.tsx`: the Admin group for the admin, and Payments for callers (as a child of `NavMain`, since that list is part of the static shell).
 - **Sold is a status pick with its own form.** `useStatusPicker` opens it and patches the row like any other pick, but there is no Undo: Cancel sale on `/admin/sales` is the way back. `sold-dialog.tsx` takes a small `{ id, company, agreed_price, owner }` object, and `owner: null` means the admin's own lead, without commission.
 - **Lead queries always filter by `owner_id`.** The admin's RLS policy also returns callers' leads in active statuses, so RLS alone would mix them into the admin's own lists, counts and exports.
-- **Realtime:** the notification bell and audit progress subscribe to Supabase Realtime `postgres_changes` on `notifications` and `audits`, filtered by `user_id` / `owner_id`. RLS applies to Realtime.
+- **Realtime:** the notification bell subscribes to Supabase Realtime `postgres_changes` on `notifications`, filtered by `user_id` (M7); audit progress will do the same on `audits`. RLS applies to Realtime.
+- **The bell treats an event only as a sign that something changed** (`features/notifications/use-notifications.ts`). Every event, reconnect, `online` event and return to the tab leads to one debounced reload through RLS (`loadNotifications` in `select.ts`, used by the server and the browser). The payload is never shown: DELETE events can't be filtered and carry only an id, and missed events aren't sent again. Call `supabase.realtime.setAuth()` before subscribing, or RLS lets nothing through. A toast uses the notification's id, so Undo can take it back.
+- **The bell never takes a page down.** `NotificationBellLoader` in `app-header.tsx` sits in its own `<Suspense>`, and `getNotifications` returns null on an error; the bell then loads again in the browser.
+- **`/lists/<list>?lead=<lead>` opens one lead** (`leadHref` in `lib/leads/view.ts`). The page finds the lead's table page (`findLeadPage`), and `LeadsView` expands it, scrolls to it and drops the parameter. It must do that with `router.replace`: after `history.replaceState` the router still thinks it is on that link, and the next click on it loads nothing. With a search or filter in the URL, `lead` is ignored.
 - **The admin queue lays saved changes over the server's rows** (`features/admin/components/queue-view.tsx`, rule in `lib/admin/queue.ts`). A saved change covers a lead only while the server's copy is still the old one (same `status_changed_at`), so a handled lead leaves its tab at once and the newer copy takes over after `router.refresh()`. That refresh also renders the sidebar's count again (`AdminNavGate`); `use-waiting-count.ts` counts once more with the browser client on a path change or when the tab is shown again (at most every 30 s).
 - **Admin reads of callers' leads** (`features/admin/queries.ts`) select the lead fields without `lists`, which the admin can't read, and join the owner's username and timezone (`TeamLead`). `LeadInfo` (`features/admin/components/lead-info.tsx`) is the read-only view of such a lead. `useStatusPicker` and `StatusDialogs` work for both kinds of row; `callerOf` says whose lead it is, which hides the note field and adds the commission.
 - **Pagination:** server-side with `range()`. Search, filters, sort and page are kept in URL search params (`lib/leads/view.ts`), so pages can be shared and the back button works. Page links are `next/link`, so the selection and toasts survive a page change. Links to later pages carry `shift`, the number of rows that left the filter while calling, so the next page doesn't skip leads.
@@ -222,7 +229,9 @@ Conventions:
 ## 4. Auth & accounts
 
 - **Supabase Auth, email + password**, invite-only. The one-time dashboard setup (sign-up off, *Secure email change* off, minimum password 8, 24 h email links, redirect URLs, templates) is in [supabase/templates/README.md](../supabase/templates/README.md).
-- **Email links (token-hash flow).** Every auth email (invite, reset, email change) links to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=<type>`. The app always passes `redirectTo = APP_URL/auth/confirm` (`authConfirmUrl()`), so the same templates work on localhost and in production. `app/auth/confirm/route.ts` calls `verifyOtp({ type, token_hash })` (which sets the session cookies) and redirects by type: `invite` → `/onboarding`, `recovery` → `/reset-password`, `email_change` → `/settings`. The link carries no redirect target. Bad or used links go to `/login?error=link_invalid` (or `/dashboard?toast=link_invalid` if already signed in).
+- **Email links (token-hash flow).** Every auth email (invite, reset, email change) links to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=<type>`. The app always passes `redirectTo = APP_URL/auth/confirm` (`authConfirmUrl()`), so the same templates work on localhost and in production. The link carries no redirect target.
+  - **Continue page (M7).** `/auth/confirm` is a page (`app/(auth)/auth/confirm/page.tsx`), not a route handler, because mail scanners open links (and run their scripts) before the user does, which would use up a one-time token. Opening it changes nothing: it shows a title by type ("Join CallScan", "Reset your password", "Confirm your new email") and a **Continue** button. There's no automatic submit on purpose. A missing token or unknown type redirects to `link_invalid` at once (from inside `<Suspense>`, so as a client redirect with a meta-refresh fallback). The page is `noindex` and `referrer: no-referrer`, since its URL carries the token.
+  - The button posts a plain `<form>` (works without JS) to the Server Action `confirmEmailLink` (`features/auth/actions.ts`): zod-checks the hidden `token_hash` and `type`, calls `verifyOtp({ type, token_hash })` (which sets the session cookies) and redirects by type (`lib/email-link.ts`): `invite` → `/onboarding`, `recovery` → `/reset-password`, `email_change` → `/settings`. `user_banned` → the deactivated message. Bad or used links go to `/login?error=link_invalid` (or `/dashboard?toast=link_invalid` if already signed in). Server Actions only accept same-origin POSTs, so a link can't be used up from another site either.
 - **Invite** (`features/invites/actions.ts`, admin only; the action checks the role itself before using the service-role client):
   1. Reject if the email already has a pending invite.
   2. `auth.admin.inviteUserByEmail(email, { redirectTo })` creates the auth user (and its profile, via `handle_new_user`) and sends the email. A confirmed account fails with `email_exists` → "This email already has an account."
@@ -248,9 +257,9 @@ Conventions:
 - **CSV import (M2):** the file is parsed in the browser (`lib/csv`); the preview's team-wide duplicate check calls the `checkDuplicates` action (`find_duplicates` RPC). `importLeads` maps every row again with `mapRow`, repeats the duplicate check and applies the user's ticks with `resolveImport` (`lib/csv/import-plan.ts`), then calls `import_leads` and `redirect()`s to `/lists/[id]?import=<id>`. Skipped rows are loaded on demand by `loadSkippedRows` when the sheet opens.
 - **Dev logging:** `next.config.ts` sets `logging.serverFunctions: false`. By default `next dev` prints every Server Action call **with its arguments**, which would put passwords and invite emails in the terminal. Keep it off.
 - **Deactivation** (`features/admin/actions.ts`, M5): `deactivateUser` calls the `deactivate_user` RPC (leads moved or deleted, `is_active = false`; pending transfers both ways cancelled, M6), then bans the auth user with the service-role client (`updateUserById(id, { ban_duration: '876000h' })`). If only the ban fails, the user is still kept out by `is_active`, and the page offers to try it again (`blockLogin`). `reactivateUser` lifts the ban (`'none'`) first, then calls `reactivate_user`.
-  - **A deactivated user is told so** ("This account has been deactivated…", `ACCOUNT_DEACTIVATED`) in every way in: `signIn` for `user_banned`, and for a sign-in that works while the profile is inactive (it is signed out again); an open session at its next page load or action (`getSessionUser()` → `/auth/signout?reason=deactivated` → `/login?error=deactivated`); a session whose token has expired, which the ban stops from refreshing (`proxy.ts`); and an email link (`/auth/confirm`).
+  - **A deactivated user is told so** ("This account has been deactivated…", `ACCOUNT_DEACTIVATED`) in every way in: `signIn` for `user_banned`, and for a sign-in that works while the profile is inactive (it is signed out again); an open session at its next page load or action (`getSessionUser()` → `/auth/signout?reason=deactivated` → `/login?error=deactivated`); a session whose token has expired, which the ban stops from refreshing (`proxy.ts`); and an email link (Continue on `/auth/confirm`).
   - Until its access token expires (an hour at most), an open session can still call the Supabase API directly. RLS then shows it only its own rows, the leads are already gone, and every RPC that checks `is_active` refuses.
-- **Auth emails** use Supabase's built-in mailer until M7, which only delivers to members of the Supabase organization (about 2 emails an hour). M7 switches to **Resend SMTP** (Supabase Auth → SMTP).
+- **Auth emails** go through **Resend as custom SMTP** (M7): Supabase Auth → SMTP, `smtp.resend.com:465`, sender `CallScan <noreply@ivanzrno.me>`, with its own Resend key that only Supabase knows (not in `.env`). Click and open tracking are off for the domain, because click tracking rewrites the links. The project-wide limit starts at 30 emails an hour (Auth → Rate Limits). Steps: [supabase/templates/README.md](../supabase/templates/README.md) §4. Before that, Supabase's built-in mailer only delivered to members of the Supabase organization.
 
 ---
 
@@ -315,12 +324,17 @@ Scheduling uses **Supabase `pg_cron` + `pg_net`**, so it doesn't depend on the V
 
 | Job | Schedule (UTC) | Target |
 | --- | --- | --- |
+| `notifications-cleanup` | 03:30 every day | SQL only, no `pg_net`: deletes notifications older than 90 days (M7) |
 | `audit-worker-tick` | every minute | `POST {APP_URL}/api/audits/worker` |
-| `morning-email` | every hour at :00 | `POST {APP_URL}/api/cron/morning-email`. The route selects users whose **local time is 08:xx** and who haven't been emailed today, so it stays correct across daylight-saving changes and for future timezones. |
+| `morning-email` | every hour at :00 and :15 | `POST {APP_URL}/api/cron/morning-email`. `morning_email_recipients` picks users whose **local time is 08:xx** and who haven't been emailed on that local day, so it stays correct across daylight-saving changes and for every timezone. The run at :15 only catches what failed at :00. Scheduled at go-live with `supabase/setup/morning_email_cron.sql`. |
 
 `APP_URL` and `CRON_SECRET` are stored in **Supabase Vault** and read by the cron SQL. The routes reject requests without `Authorization: Bearer ${CRON_SECRET}`.
 
-**Morning email:** one Resend send per user, only when they have something to list (today's callbacks, follow-ups due, overdue items). A `profiles.last_morning_email_on` date prevents duplicates.
+**Morning email:** one Resend send per user, one after the other, only when they have something to list (DB.md §6 `morning_email_recipients`).
+- **No duplicates:** a user is marked (`mark_morning_email_sent`) only after Resend took the email, so a failed one goes out in the next run. Each send has the idempotency key `morning/<user>/<local day>`, which Resend remembers for 24 hours. So if only the marking failed, the next run delivers nothing. If the content has changed since, Resend answers `invalid_idempotent_request`, which counts as sent.
+- **One failure doesn't stop the others.** The route answers `{ sent, errors: { <code>: <count> } }` and logs the same. Never log an address, a row or Resend's message: the message can contain the address.
+- **A missing env var** stops the run before anything is sent: without `CRON_SECRET` every call is a 401, without `APP_URL`, `RESEND_API_KEY` or `EMAIL_FROM` a 500.
+- **To try it locally:** set your timezone in Settings to one where it is 08:xx, then `curl -X POST -H "Authorization: Bearer <CRON_SECRET>" http://localhost:3000/api/cron/morning-email`. `supabase/tests/m7_email_seed.sql` makes leads for it. A second email on the same local day needs `last_morning_email_on` cleared **and** a day without that key at Resend: another timezone with another date, or 24 hours.
 
 ---
 
@@ -348,8 +362,8 @@ Scheduling uses **Supabase `pg_cron` + `pg_net`**, so it doesn't depend on the V
 | `AUDIT_MODEL` | server | `claude-opus-5-5` (default) or `claude-sonnet-5-5` |
 | `PAGESPEED_API_KEY` | server | Google PageSpeed Insights |
 | `SERP_API_KEY` | server | Ranking check provider (M9) |
-| `RESEND_API_KEY` | server | Morning email |
-| `EMAIL_FROM` | server | e.g. `CallScan <noreply@yourdomain>` |
+| `RESEND_API_KEY` | server | Morning email. A key with sending access only, limited to the sender's domain |
+| `EMAIL_FROM` | server | The sender of the morning email: `CallScan <noreply@ivanzrno.me>` (in quotes in `.env.local`) |
 
 ---
 
@@ -379,3 +393,16 @@ Before marking a PRD checklist item done:
 - Vercel project linked to the Git repo. Production deploys from `main`, and pull requests get preview deployments.
 - Set all env vars in Vercel (Production + Preview). Preview deployments use the same Supabase project until a branch DB is needed (Supabase branching is available through MCP).
 - The Supabase Auth **Site URL** and **redirect URLs** must include the production URL and `http://localhost:3000`.
+
+### Go-live checklist (M7; for the owner, in this order)
+
+Until these are done, every link in an email (invites, resets, the morning email) points to `localhost` and works only on the owner's computer, and no morning email is sent by itself.
+
+1. **Vercel:** create the project from the Git repo and add every variable from `.env.example` (§9) for Production and Preview, with the real values from `.env.local`, except **`APP_URL` = the live address** (`https://…`, no trailing slash). Deploy, and open the live address once.
+2. **Supabase → Authentication → URL Configuration:** *Site URL* = the live address; *Redirect URLs* keep `http://localhost:3000/**` and add `https://<live domain>/**`. Without that, Supabase falls back to the Site URL and the email links break.
+3. **Morning email job:** open `supabase/setup/morning_email_cron.sql`, put in the live address and **the same `CRON_SECRET`** as in Vercel, run it in the SQL editor, then **close the tab without saving**, so the secret isn't kept in the editor's history. Check that `select jobname, schedule from cron.job` lists `morning-email`.
+4. **The next morning** (after 08:15 in your timezone), check in the SQL editor:
+   - `select status, return_message, start_time from cron.job_run_details where jobid = (select jobid from cron.job where jobname = 'morning-email') order by start_time desc limit 5`: `succeeded`.
+   - `select status_code, content, created from net._http_response order by created desc limit 5`: `200` and `{"sent":…,"errors":{}}`. A `401` means the two `CRON_SECRET`s differ.
+   - Resend → Emails: the morning email as *Delivered*, and in the inbox.
+5. **One real invite from start to finish:** invite an address outside the Supabase organization, open the email on a phone, press **Continue**, finish onboarding, and sign in. The link should open the live address, not `localhost`.

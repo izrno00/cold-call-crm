@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { EMAIL_LINK_TYPES } from "@/lib/email-link"
 import { USERNAME_HINT, USERNAME_PATTERN } from "@/lib/username"
 
 export const emailSchema = z
@@ -46,3 +47,9 @@ export const onboardingSchema = z
   })
   .refine(passwordsMatch, mismatch)
 export type OnboardingInput = z.infer<typeof onboardingSchema>
+
+/** The hidden fields of the Continue form on /auth/confirm. */
+export const emailLinkSchema = z.object({
+  tokenHash: z.string().min(1).max(256),
+  type: z.enum(EMAIL_LINK_TYPES),
+})

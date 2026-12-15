@@ -4,13 +4,19 @@ import { redirect } from "next/navigation"
 
 import type { ActionResult } from "@/lib/action-result"
 import { authConfirmUrl } from "@/lib/app-url"
-import { ACCOUNT_DEACTIVATED, authErrorMessage } from "@/lib/auth-errors"
+import {
+  ACCOUNT_DEACTIVATED,
+  DEACTIVATED_LOGIN_PATH,
+  authErrorMessage,
+} from "@/lib/auth-errors"
 import { getSessionUser } from "@/lib/auth"
+import { EMAIL_LINK_DESTINATION, linkInvalidPath } from "@/lib/email-link"
 import { safeNextPath } from "@/lib/safe-next-path"
 import { createClient } from "@/lib/supabase/server"
 import { createStatelessClient } from "@/lib/supabase/stateless"
 
 import {
+  emailLinkSchema,
   forgotPasswordSchema,
   loginSchema,
   newPasswordSchema,
@@ -49,6 +55,35 @@ export async function signIn(
   }
 
   redirect(safeNextPath(next))
+}
+
+/**
+ * The Continue button on /auth/confirm. Verifies the one-time token hash,
+ * which signs the user in, then sends them on by link type. Opening the page
+ * changes nothing; only this POST uses the token up.
+ */
+export async function confirmEmailLink(formData: FormData): Promise<void> {
+  const parsed = emailLinkSchema.safeParse({
+    tokenHash: formData.get("token_hash"),
+    type: formData.get("type"),
+  })
+
+  const supabase = await createClient()
+
+  if (parsed.success) {
+    const { tokenHash, type } = parsed.data
+    const { error } = await supabase.auth.verifyOtp({
+      type,
+      token_hash: tokenHash,
+    })
+    if (!error) redirect(EMAIL_LINK_DESTINATION[type])
+    console.warn("[confirmEmailLink] verifyOtp failed:", error.code ?? error.message)
+    // Only someone with the email gets here, so it reveals nothing.
+    if (error.code === "user_banned") redirect(DEACTIVATED_LOGIN_PATH)
+  }
+
+  const { data } = await supabase.auth.getClaims()
+  redirect(linkInvalidPath(Boolean(data?.claims?.sub)))
 }
 
 export async function signOut(): Promise<void> {

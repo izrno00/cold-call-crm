@@ -1,7 +1,9 @@
 import "server-only"
 
+import { z } from "zod"
+
 import { EXPORT_LEAD_SELECT, type ExportLead, type ExportList } from "@/lib/csv/export"
-import { LEADS_PAGE_SIZE, viewOffset, type LeadSort, type LeadView } from "@/lib/leads/view"
+import { LEADS_PAGE_SIZE, pageCount, viewOffset, type LeadSort, type LeadView } from "@/lib/leads/view"
 import { searchPattern } from "@/lib/search"
 import type { LeadStatus } from "@/lib/status"
 import { createClient } from "@/lib/supabase/server"
@@ -117,6 +119,38 @@ async function countLeads(scope: LeadScopeQuery, view: LeadView): Promise<number
   )
   if (error) throw new Error(`countLeads: ${error.message}`)
   return count ?? 0
+}
+
+/**
+ * The page of the list, as it opens without a search, filter or sort, that has
+ * this lead. Null if the lead isn't in the list, or isn't the user's.
+ */
+export async function findLeadPage(
+  { ownerId, listId }: Required<LeadScopeQuery>,
+  leadId: string
+): Promise<number | null> {
+  if (!z.uuid().safeParse(leadId).success) return null
+  const supabase = await createClient()
+  const { data: lead, error } = await supabase
+    .from("leads")
+    .select("created_at")
+    .eq("id", leadId)
+    .eq("owner_id", ownerId)
+    .eq("list_id", listId)
+    .maybeSingle()
+  if (error) throw new Error(`findLeadPage: ${error.message}`)
+  if (!lead) return null
+
+  // Up to and including this lead, in the order of `queryLeads`.
+  const at = `"${lead.created_at}"`
+  const { count, error: countError } = await supabase
+    .from("leads")
+    .select("id", { count: "exact", head: true })
+    .eq("owner_id", ownerId)
+    .eq("list_id", listId)
+    .or(`created_at.lt.${at},and(created_at.eq.${at},id.lte.${leadId})`)
+  if (countError) throw new Error(`findLeadPage: ${countError.message}`)
+  return pageCount(count ?? 0)
 }
 
 export type MatchingLead = { id: string; status: LeadStatus }

@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/server"
 
 export type Settings = {
   username: string
+  isAdmin: boolean
   /** Current sign-in email (fresh from Auth, not the possibly stale JWT). */
   email: string
   /** Set while an email change waits for confirmation. */
@@ -34,6 +35,7 @@ export const getSettings = cache(async (): Promise<Settings> => {
 
   return {
     username: user.username,
+    isAdmin: user.role === "admin",
     email: auth.user?.email ?? user.email,
     pendingEmail: auth.user?.new_email ?? null,
     timezone: profile.timezone,
