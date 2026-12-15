@@ -538,7 +538,7 @@ A quick audit that finds **the website weakness a caller can open the pitch with
 ## 13. Settings
 
 - **Profile:** username (unique), email (change with re-verification), password change.
-- **Preferences:** audit report language (English / Croatian), morning summary email on/off, theme (Dark / Light / System, default Dark), timezone (default Europe/Zagreb). Each saves as soon as it's changed.
+- **Preferences:** audit report language (English / Croatian), morning summary email on/off, theme (Dark / Light, default Dark; no System option), timezone (default Europe/Zagreb). Each saves as soon as it's changed.
   - **Timezone** is a searchable list of all IANA timezones with Europe/Zagreb first, each shown with its current UTC offset.
   - **Theme** is per device (stored in the browser, not the database).
   - Report language and the morning email switch are saved from M1; they take effect with the audit (M8) and the morning email (M7).
@@ -558,7 +558,7 @@ A quick audit that finds **the website weakness a caller can open the pitch with
   - Sidebar: Dashboard, Leads (the lists page, `/lists`), Web Audit, Payments (callers only), plus a collapsible **Admin** group (Users, Queue, Sales, Invites, Follow-ups) shown only to the admin. On desktop the sidebar collapses to icons.
   - Pages that aren't built yet stay in the nav and show a "Coming soon" placeholder (Web Audit included).
   - Mobile: the sidebar opens as a slide-in sheet from the header button. A bottom tab bar may be reconsidered in M10.
-  - Header: theme switch (Dark / Light / System), notification bell, user menu (username + role, theme, Settings, Log out).
+  - Header: animated one-click theme switch (Dark / Light), notification bell, user menu (username + role, theme, Settings, Log out).
   - Brand: "CallScan" wordmark with a phone-search icon; fonts Noto Sans (text) and Geist Mono.
 
 ---

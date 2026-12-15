@@ -1,6 +1,6 @@
 "use client"
 
-import { RiComputerLine, RiMoonLine, RiSunLine } from "@remixicon/react"
+import { RiMoonLine, RiSunLine } from "@remixicon/react"
 import { useTheme } from "next-themes"
 
 import {
@@ -11,16 +11,15 @@ import {
 const THEMES = [
   { value: "dark", label: "Dark", icon: RiMoonLine },
   { value: "light", label: "Light", icon: RiSunLine },
-  { value: "system", label: "System", icon: RiComputerLine },
 ] as const
 
-/** Dark / Light / System radio items, used in the header toggle and user menu. */
+/** Dark / Light radio items, used in the user menu. */
 export function ThemeRadioItems() {
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
 
   return (
     <DropdownMenuRadioGroup
-      value={theme ?? "dark"}
+      value={resolvedTheme ?? "dark"}
       onValueChange={(value) => setTheme(String(value))}
     >
       {THEMES.map(({ value, label, icon: Icon }) => (

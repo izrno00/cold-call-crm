@@ -16,14 +16,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 const THEMES = [
   { value: "dark", label: "Dark" },
   { value: "light", label: "Light" },
-  { value: "system", label: "System" },
 ] as const
 
 const subscribe = () => () => {}
 
-/** Dark / Light / System. Stored on this device only (next-themes). */
+/** Dark / Light. Stored on this device only (next-themes). */
 export function ThemePicker() {
-  const { theme, setTheme } = useTheme()
+  const { resolvedTheme, setTheme } = useTheme()
   // The stored theme is only known in the browser; render it after hydration.
   const mounted = useSyncExternalStore(
     subscribe,
@@ -37,7 +36,7 @@ export function ThemePicker() {
       <FieldDescription>Saved on this device only.</FieldDescription>
       {mounted ? (
         <RadioGroup
-          value={theme ?? "dark"}
+          value={resolvedTheme ?? "dark"}
           onValueChange={(next) => setTheme(String(next))}
           className="flex flex-wrap gap-6"
         >

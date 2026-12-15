@@ -1,6 +1,7 @@
 import { RiNotification3Line } from "@remixicon/react"
 import { Suspense } from "react"
 
+import { AnimatedThemeToggle } from "@/components/animated-theme-toggle"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
@@ -10,7 +11,6 @@ import { displayName, getCurrentUser } from "@/lib/auth"
 import { serverNow } from "@/lib/server-now"
 
 import { NotificationBell } from "./notification-bell"
-import { ThemeToggle } from "./theme-toggle"
 import { UserMenu } from "./user-menu"
 
 export function AppHeader() {
@@ -19,7 +19,7 @@ export function AppHeader() {
       <SidebarTrigger aria-label="Toggle navigation" />
       <Separator orientation="vertical" className="mx-1 h-5" />
       <div className="flex-1" />
-      <ThemeToggle />
+      <AnimatedThemeToggle />
       <Suspense fallback={<BellFallback />}>
         <NotificationBellLoader />
       </Suspense>

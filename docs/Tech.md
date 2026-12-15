@@ -26,7 +26,8 @@ Read with [PRD.md](PRD.md) (what to build) and [DB.md](DB.md) (data model). Upda
 
 | Package | Used for | Milestone |
 | --- | --- | --- |
-| `next-themes` | Dark (default) / light / system theme | M0 ✅ |
+| `next-themes` | Dark (default) / light theme (no System option in the UI) | M0 ✅ |
+| `framer-motion` | Sun/moon animation of the header theme switch (`components/animated-theme-toggle.tsx`) | UI polish after M7 ✅ |
 | `server-only` | Guard server modules (admin client, AI, email) | M0 ✅ |
 | `zod` (v4) | Validating Server Action input, CSV rows and AI output | M0 ✅ |
 | `react-hook-form`, `@hookform/resolvers` | Forms, with the shadcn **Field** components | M0 ✅ (pulled forward for the login form) |
