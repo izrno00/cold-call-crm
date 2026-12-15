@@ -170,3 +170,31 @@
     @apply font-sans;
   }
 }
+
+/*
+ * Browser autofill paints its own !important background on the <input>.
+ * Inside an input group (the password field) that input is square, so it
+ * showed as a sharp-cornered block. An inset box-shadow is the only way to
+ * paint over it (Chrome's own guidance). --input is translucent, so two
+ * layers rebuild the field: an opaque card layer hides the UA colour, and
+ * the field's own input/50 sits on top (the auth forms are on a card).
+ * Unlayered on purpose, so Tailwind's shadow-/ring- utilities can't undo it.
+ * The ring variables come first so the focus ring still shows on top.
+ */
+input:is(:autofill, :-webkit-autofill) {
+  box-shadow:
+    var(--tw-ring-offset-shadow, 0 0 transparent),
+    var(--tw-ring-shadow, 0 0 transparent),
+    inset 0 0 0 100vmax color-mix(in oklab, var(--input) 50%, transparent),
+    inset 0 0 0 100vmax var(--card);
+  -webkit-text-fill-color: var(--foreground);
+  caret-color: var(--foreground);
+}
+/*
+ * The input inside a group is square and the group doesn't clip it, so the
+ * fill above would poke out past the group's rounded ends. Take the group's
+ * radius instead; any rounding next to an addon is invisible (same colour).
+ */
+[data-slot="input-group"] > input:is(:autofill, :-webkit-autofill) {
+  border-radius: inherit;
+}
